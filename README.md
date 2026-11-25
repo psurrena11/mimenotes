@@ -1,6 +1,19 @@
 # Mime Notes
 
-A minimalist, ultra-lightweight cross-platform desktop WYSIWYG Markdown notepad built natively with C++17 and Qt6 for Linux, macOS, and Windows (~31 MB PSS memory footprint on Linux—roughly 8–20× lighter than Electron/web-based note apps), matching the Figma design specification (`484×467`, `#212421` background, `20px` outer frame padding).
+A minimalist, ultra-lightweight cross-platform desktop WYSIWYG Markdown notepad built natively with C++17 and Qt6 for Linux, macOS, Windows, and Android (~31 MB PSS memory footprint on Linux—roughly 8–20× lighter than Electron/web-based note apps), matching the Figma design specification (`484×467`, `#212421` background, `20px` outer frame padding).
+
+## Download
+
+Grab the latest prebuilt binary for your platform from the **[GitHub Releases](https://github.com/psurrena11/mimenotes/releases/latest)** page:
+
+| Platform | File | Notes |
+| --- | --- | --- |
+| **Linux (x64)** | `MimeNotes-Linux-x64.tar.gz` | Extract and run `./mimenotes` (requires Qt6 Widgets & SVG) |
+| **macOS (Apple Silicon)** | `MimeNotes-macOS-arm64.dmg` | Open DMG and drag **Mime Notes** to Applications |
+| **Windows (x64)** | `MimeNotes-Windows-x64.zip` | Extract and run `mimenotes.exe` (Qt6 DLLs bundled) |
+| **Android (arm64)** | `MimeNotes-Android-arm64.apk` | Sideload `.apk` directly on Android 8.0+ |
+
+> **First launch note (macOS / Windows)**: Prebuilt releases are not currently Apple-notarized or Windows-code-signed. On macOS, right-click → **Open** (or allow in System Settings → Privacy & Security); on Windows, click **More info → Run anyway** on SmartScreen.
 
 ## Features
 
