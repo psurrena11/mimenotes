@@ -86,53 +86,6 @@ jobs:
           name: MimeNotes-macOS-arm64
           path: MimeNotes-macOS-arm64.dmg
 
-  build-windows:
-    name: Windows (x64)
-    runs-on: windows-2022
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Install Qt6
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.3'
-          host: 'windows'
-          target: 'desktop'
-          arch: 'win64_msvc2022_64'
-          cache: 'true'
-
-      - name: Generate Windows icon (.ico)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path build | Out-Null
-          if (Get-Command magick -ErrorAction SilentlyContinue) {
-            magick -background none mimenotes.svg -define icon:auto-resize=256,128,64,48,32,16 build/mimenotes.ico
-            Set-Content -Path build/mimenotes.rc -Value 'IDI_ICON1 ICON "mimenotes.ico"'
-          }
-
-      - name: Configure and build
-        shell: pwsh
-        run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
-          cmake --build build --config Release --parallel
-
-      - name: Bundle Qt DLLs and package ZIP
-        shell: pwsh
-        run: |
-          $stage = "dist/MimeNotes"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "build/Release/mimenotes.exe" "$stage/mimenotes.exe"
-          Copy-Item "README.md", "LICENSE" "$stage/"
-          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations "$stage/mimenotes.exe"
-          Compress-Archive -Path "$stage/*" -DestinationPath "MimeNotes-Windows-x64.zip" -Force
-
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: MimeNotes-Windows-x64
-          path: MimeNotes-Windows-x64.zip
-
   build-android:
     name: Android (arm64 APK)
     runs-on: ubuntu-24.04
@@ -170,6 +123,11 @@ jobs:
           cache: 'true'
           cache-key-prefix: 'qt-host'
 
+      - name: Record Qt host path
+        run: |
+          echo "QT_HOST_DIR=${QT_ROOT_DIR}" >> "$GITHUB_ENV"
+          echo "Detected QT_HOST_DIR=${QT_ROOT_DIR}"
+
       - name: Install Qt 6.8.3 (Android arm64)
         uses: jurplel/install-qt-action@v4
         with:
@@ -183,14 +141,19 @@ jobs:
 
       - name: Configure and build Android APK
         run: |
-          QT_HOST="${{ runner.temp }}/qt-host/6.8.3/gcc_64"
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          NDK_DIR="${SDK_DIR}/ndk/26.1.10909125"
           QT_ANDROID="${QT_ROOT_DIR}"
-          NDK_DIR="${ANDROID_SDK_ROOT}/ndk/26.1.10909125"
-          cmake -B build-android -G Ninja \
+          echo "SDK_DIR=${SDK_DIR}"
+          echo "NDK_DIR=${NDK_DIR}"
+          echo "QT_HOST_DIR=${QT_HOST_DIR}"
+          echo "QT_ANDROID=${QT_ANDROID}"
+          export ANDROID_SDK_ROOT="${SDK_DIR}"
+          export ANDROID_NDK_ROOT="${NDK_DIR}"
+          "${QT_ANDROID}/bin/qt-cmake" -S . -B build-android -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="${QT_ANDROID}/lib/cmake/Qt6/qt.toolchain.cmake" \
-            -DQT_HOST_PATH="${QT_HOST}" \
-            -DANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" \
+            -DQT_HOST_PATH="${QT_HOST_DIR}" \
+            -DANDROID_SDK_ROOT="${SDK_DIR}" \
             -DANDROID_NDK_ROOT="${NDK_DIR}" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-26
@@ -198,6 +161,7 @@ jobs:
 
       - name: Sign and package APK
         run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           APK_RAW="$(find build-android -name '*-release-unsigned.apk' -o -name '*-debug.apk' | head -n 1)"
           if [ -z "$APK_RAW" ]; then
             echo "Error: No APK produced by build!"
@@ -211,8 +175,8 @@ jobs:
               -storepass android -keypass android \
               -alias mimenotes -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Mime Notes, O=Mime Notes, C=US"
-            "${ANDROID_SDK_ROOT}/build-tools/34.0.0/zipalign" -p -f 4 "$APK_RAW" build-android/aligned.apk
-            "${ANDROID_SDK_ROOT}/build-tools/34.0.0/apksigner" sign \
+            "${SDK_DIR}/build-tools/34.0.0/zipalign" -p -f 4 "$APK_RAW" build-android/aligned.apk
+            "${SDK_DIR}/build-tools/34.0.0/apksigner" sign \
               --ks build-android/sideload.keystore \
               --ks-pass pass:android --key-pass pass:android --ks-key-alias mimenotes \
               --out MimeNotes-Android-arm64.apk build-android/aligned.apk
@@ -228,7 +192,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [build-linux, build-macos, build-windows, build-android]
+    needs: [build-linux, build-macos, build-android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
@@ -245,5 +209,4 @@ jobs:
           files: |
             artifacts/MimeNotes-Linux-x64.tar.gz
             artifacts/MimeNotes-macOS-arm64.dmg
-            artifacts/MimeNotes-Windows-x64.zip
             artifacts/MimeNotes-Android-arm64.apk

@@ -1,6 +1,6 @@
 # Mime Notes
 
-A minimalist, ultra-lightweight cross-platform desktop WYSIWYG Markdown notepad built natively with C++17 and Qt6 for Linux, macOS, Windows, and Android (~31 MB PSS memory footprint on Linux—roughly 8–20× lighter than Electron/web-based note apps), matching the Figma design specification (`484×467`, `#212421` background, `20px` outer frame padding).
+A minimalist, ultra-lightweight cross-platform WYSIWYG Markdown notepad built natively with C++17 and Qt6 for Linux, macOS, and Android (~31 MB PSS memory footprint on Linux—roughly 8–20× lighter than Electron/web-based note apps), matching the Figma design specification (`484×467`, `#212421` background, `20px` outer frame padding).
 
 ## Download
 
@@ -10,10 +10,9 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
 | --- | --- | --- |
 | **Linux (x64)** | `MimeNotes-Linux-x64.tar.gz` | Extract and run `./mimenotes` (requires Qt6 Widgets & SVG) |
 | **macOS (Apple Silicon)** | `MimeNotes-macOS-arm64.dmg` | Open DMG and drag **Mime Notes** to Applications |
-| **Windows (x64)** | `MimeNotes-Windows-x64.zip` | Extract and run `mimenotes.exe` (Qt6 DLLs bundled) |
 | **Android (arm64)** | `MimeNotes-Android-arm64.apk` | Sideload `.apk` directly on Android 8.0+ |
 
-> **First launch note (macOS / Windows)**: Prebuilt releases are not currently Apple-notarized or Windows-code-signed. On macOS, right-click → **Open** (or allow in System Settings → Privacy & Security); on Windows, click **More info → Run anyway** on SmartScreen.
+> **First launch note (macOS)**: Prebuilt macOS releases are not currently Apple-notarized. Right-click **Mime Notes.app** → **Open** (or allow in System Settings → Privacy & Security).
 
 ## Features
 
@@ -157,7 +156,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-Prebuilt binaries for **Linux** (`.tar.gz`), **macOS** (`.dmg`), **Windows** (`.zip`), and **Android** (`.apk`) are automatically compiled by GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) and published to **GitHub Releases** whenever a version tag (`v*`) is pushed:
+Prebuilt binaries for **Linux** (`.tar.gz`), **macOS** (`.dmg`), and **Android** (`.apk`) are automatically compiled by GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) and published to **GitHub Releases** whenever a version tag (`v*`) is pushed:
 
 ```bash
 git tag v1.0.0
