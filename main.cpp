@@ -734,6 +734,20 @@ public:
         applyThemeStyle();
         applyTypingFormatToCursor();
 
+        pendingDeleteLineTimer_ = new QTimer(this);
+        pendingDeleteLineTimer_->setSingleShot(true);
+        connect(pendingDeleteLineTimer_, &QTimer::timeout, this, [this]() {
+            if (!pendingDeleteLineKey_) {
+                return;
+            }
+            pendingDeleteLineKey_ = false;
+            setLeaderMode(false);
+            if (pendingDeleteLineFmtAction_ == 2) {
+                adjustTypingFontSize(keys_.fontSizeStep);
+            }
+            pendingDeleteLineFmtAction_ = -1;
+        });
+
         connect(this, &QTextEdit::cursorPositionChanged, this, [this]() {
             if (suppressCursorSync_) {
                 return;
@@ -1518,6 +1532,11 @@ public:
 
 protected:
     void focusOutEvent(QFocusEvent *event) override {
+        if (pendingDeleteLineTimer_) {
+            pendingDeleteLineTimer_->stop();
+        }
+        pendingDeleteLineKey_ = false;
+        pendingDeleteLineFmtAction_ = -1;
         setLeaderMode(false);
         tabLeaderMode_ = false;
         lastLeaderTriggerMs_ = 0;
@@ -1639,6 +1658,35 @@ protected:
             return;
         }
 
+        // 1. Disambiguate jj + d (heading size up) vs jj + dd (delete current line)
+        if (pendingDeleteLineKey_) {
+            if (pendingDeleteLineTimer_) {
+                pendingDeleteLineTimer_->stop();
+            }
+            pendingDeleteLineKey_ = false;
+            int pendingFmt = pendingDeleteLineFmtAction_;
+            pendingDeleteLineFmtAction_ = -1;
+            setLeaderMode(false);
+
+            const QString &dlTrig = keys_.deleteLineTrigger;
+            QString secondChar = (dlTrig.size() == 2) ? dlTrig.mid(1, 1) : QStringLiteral("d");
+            QString txt = event->text();
+
+            if (!txt.isEmpty() && txt.compare(secondChar, Qt::CaseInsensitive) == 0) {
+                removeDividerBlock(textCursor().block());
+                event->accept();
+                return;
+            }
+            if (key == Qt::Key_Escape) {
+                event->accept();
+                return;
+            }
+            // Any other key immediately commits single-d (heading size up) and continues normally
+            if (pendingFmt == 2) {
+                adjustTypingFontSize(keys_.fontSizeStep);
+            }
+        }
+
         // 1A. Handle active tab leader mode (entered via quick tab_leader_trigger chord, default "ff"):
         //     - ff+t -> new_tab, ff+j -> prev_tab, ff+k -> next_tab, ff+r -> rename_tab
         if (tabLeaderMode_) {
@@ -1697,6 +1745,22 @@ protected:
                     fmtAction = i;
                     break;
                 }
+            }
+
+            // Check if first key of delete_line_trigger (default "dd") was pressed after "jj"
+            const QString &dlTrig = keys_.deleteLineTrigger;
+            if (dlTrig.size() == 2 && !txt.isEmpty() &&
+                txt.compare(dlTrig.left(1), Qt::CaseInsensitive) == 0) {
+                lastLeaderTriggerMs_ = 0;
+                lastNewTabTriggerMs_ = 0;
+                pendingDeleteLineKey_ = true;
+                pendingDeleteLineFmtAction_ = fmtAction;
+                int waitMs = std::clamp<int>(static_cast<int>(keys_.deleteLineTimeoutMs), 120, 300);
+                if (pendingDeleteLineTimer_) {
+                    pendingDeleteLineTimer_->start(waitMs);
+                }
+                event->accept();
+                return;
             }
 
             setLeaderMode(false);
@@ -1801,33 +1865,9 @@ protected:
             lastNewTabTriggerMs_ = 0;
         }
 
-        // 2C. Detect quick 2-character delete_line_trigger chord (default "dd") -> deletes current line
-        const QString &dlTrig = keys_.deleteLineTrigger;
-        if (noModifiers && dlTrig.size() == 2 && !event->text().isEmpty()) {
-            QString firstChar = dlTrig.left(1);
-            QString secondChar = dlTrig.mid(1, 1);
-
-            if (event->text() == secondChar &&
-                lastDeleteLineTriggerMs_ > 0 &&
-                (now - lastDeleteLineTriggerMs_) <= keys_.deleteLineTimeoutMs) {
-                QTextCursor c = textCursor();
-                int posInBlk = c.positionInBlock();
-                if (!c.hasSelection() && posInBlk > 0 &&
-                    c.block().text().mid(posInBlk - 1, 1) == firstChar) {
-                    lastDeleteLineTriggerMs_ = 0;
-                    lastLeaderTriggerMs_ = 0;
-                    lastNewTabTriggerMs_ = 0;
-                    setLeaderMode(false);
-                    tabLeaderMode_ = false;
-                    removeDividerBlock(c.block());
-                    event->accept();
-                    return;
-                }
-            }
-            lastDeleteLineTriggerMs_ = (event->text() == firstChar) ? now : 0;
-        } else {
-            lastDeleteLineTriggerMs_ = 0;
-        }
+        // 2C. Standalone "dd" is intentionally disabled so words like "additional"/"middle" type cleanly;
+        //     delete-line is now triggered via leader chord "jj" + "dd" (handled in section 1/1B above).
+        lastDeleteLineTriggerMs_ = 0;
 
         // 2D. Detect quick 2-character search_trigger chord (default "//") -> opens searchable notes overlay
         const QString &srchTrig = keys_.searchTrigger;
@@ -2870,6 +2910,9 @@ private:
     bool leaderMode_ = false;
     bool tabLeaderMode_ = false;
     bool suppressCursorSync_ = false;
+    bool pendingDeleteLineKey_ = false;
+    int pendingDeleteLineFmtAction_ = -1;
+    QTimer *pendingDeleteLineTimer_ = nullptr;
 };
 
 // Bottom-left formatting icon button matching exact Figma SVG icons:
@@ -4805,7 +4848,7 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName("mimenotes");
     QApplication::setApplicationDisplayName("Mime Notes");
     QApplication::setDesktopFileName("mimenotes");
-    QApplication::setApplicationVersion("1.3.0");
+    QApplication::setApplicationVersion("1.3.1");
 
     QIcon appIcon = QIcon::fromTheme("mimenotes");
     if (appIcon.isNull()) {

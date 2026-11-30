@@ -33,11 +33,12 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
     - **Blockquotes & Task Checkboxes**: `> quote` (vertical accent bar) and `- [ ] task` / `- [x] done` (clickable checkboxes)
     - **Colors & Highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and `==highlight==`
     - **Dividers**: `---`
-- **Home-row leader commands (`jj`), tab commands (`ff`), delete line (`dd`), & quick search (`//`)**:
+- **Home-row leader commands (`jj`), tab commands (`ff`), & quick search (`//`)**:
   - Type `jj` quickly followed by:
     - `a` → Toggle **Bold** (`**text**`)
     - `s` → Toggle *Italic* (`*text*`)
     - `d` → Heading size up (`Normal` → `###` → `##` → `#`)
+    - `dd` → **Delete Current Line** (`delete_line_trigger`, requires `jj` leader first so words like `additional` type normally)
     - `f` → Heading size down (`#` → `##` → `###` → `Normal` → `<small>`)
     - `j` → Color 1 (`#FFFFFF` Default)
     - `k` → Color 2 (`#FF8FBE` Pink)
@@ -50,7 +51,6 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
     - `j` → **Previous Tab** (`prev_tab`)
     - `k` → **Next Tab** (`next_tab`)
     - `r` → **Rename Tab** (`rename_tab`)
-  - Type `dd` quickly → **Delete Current Line** (`delete_line_trigger`)
   - Type `//` quickly → Open **Quick Search Overlay** to filter and open any `.md` or `.txt` file in your Mimenotes directory (`search_trigger`)
 - **16px default editor font**: Clean `16px` body text (`Ctrl+0` resets the current line back to Normal `16px`).
 - **Auto-divider (`---`)**: Typing `---` automatically breaks to a new line, renders a full-width horizontal divider across the note, and moves the cursor to a new line below it (saved as `---` in `.md`). Pressing `Backspace` right after a divider removes the divider in a single keystroke.
