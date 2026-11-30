@@ -13,6 +13,7 @@
 #include <QHBoxLayout>
 #include <QHelpEvent>
 #include <QIcon>
+#include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,10 +26,10 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPalette>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollBar>
-#include <QScroller>
 #include <QShortcut>
 #include <QStack>
 #include <QStackedWidget>
@@ -693,8 +694,11 @@ public:
         document()->setDocumentMargin(0);
         setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setAttribute(Qt::WA_InputMethodEnabled, true);
 #ifdef Q_OS_ANDROID
-        QScroller::grabGesture(viewport(), QScroller::TouchGesture);
+        // Prevent Android virtual keyboards from buffering text in an invisible
+        // preedit/composing state until Space/Enter; commit characters live.
+        setInputMethodHints(Qt::ImhMultiLine | Qt::ImhNoPredictiveText);
 #endif
 
         applyThemeStyle();
@@ -1843,6 +1847,57 @@ protected:
         }
     }
 
+    void inputMethodEvent(QInputMethodEvent *event) override {
+        if (event) {
+            QTextCursor cursor = textCursor();
+            if (!cursor.hasSelection() && isDividerBlock(cursor.block()) &&
+                (!event->commitString().isEmpty() || !event->preeditString().isEmpty())) {
+                cursor.beginEditBlock();
+                cursor.movePosition(QTextCursor::EndOfBlock);
+                cursor.insertBlock();
+                QTextCharFormat fmt = currentTypingCharFormat();
+                cursor.setCharFormat(fmt);
+                cursor.endEditBlock();
+                setTextCursor(cursor);
+            }
+            applyTypingFormatToCursor();
+        }
+
+        QTextEdit::inputMethodEvent(event);
+
+        if (event && !event->commitString().isEmpty()) {
+            QTextCursor after = textCursor();
+            QTextBlock blk = after.block();
+            if (!after.hasSelection() && !isDividerBlock(blk)) {
+                int posInBlk = after.positionInBlock();
+                QString prefix = blk.text().left(posInBlk);
+                const QString &divTrig = keys_.dividerTrigger;
+                if (!divTrig.isEmpty() && prefix.endsWith(divTrig)) {
+                    convertTypedTriggerToDivider(after, divTrig.size());
+                } else if (prefix == QLatin1String("# ") ||
+                           prefix == QLatin1String("## ") ||
+                           prefix == QLatin1String("### ")) {
+                    int targetTier = (prefix.size() == 2) ? 3 : ((prefix.size() == 3) ? 2 : 1);
+                    suppressCursorSync_ = true;
+                    after.beginEditBlock();
+                    after.movePosition(QTextCursor::StartOfBlock);
+                    after.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, prefix.size());
+                    after.removeSelectedText();
+                    applyTierToBlock(after.block(), targetTier);
+                    after.endEditBlock();
+                    setTextCursor(after);
+                    activeFontSize_ = pixelSizeForTier(targetTier);
+                    applyTypingFormatToCursor();
+                    suppressCursorSync_ = false;
+                    if (onFormattingChanged) {
+                        onFormattingChanged();
+                    }
+                }
+            }
+        }
+        viewport()->update();
+    }
+
     void insertFromMimeData(const QMimeData *source) override {
         if (!source || !source->hasText()) {
             return;
@@ -2249,6 +2304,15 @@ private:
     }
 
     void applyThemeStyle() {
+        QPalette pal = palette();
+        pal.setColor(QPalette::Base, theme_.background);
+        pal.setColor(QPalette::Window, theme_.background);
+        pal.setColor(QPalette::Text, theme_.textColors[0]);
+        pal.setColor(QPalette::WindowText, theme_.textColors[0]);
+        pal.setColor(QPalette::Highlight, theme_.selectionBackground);
+        pal.setColor(QPalette::HighlightedText, theme_.selectionText);
+        setPalette(pal);
+
         QString sheet = QString(R"(
             QTextEdit, QTextEdit:focus {
                 background-color: %1;
@@ -2629,6 +2693,9 @@ public:
         inlineEditor_ = new QLineEdit(this);
         inlineEditor_->hide();
         inlineEditor_->setFrame(false);
+#ifdef Q_OS_ANDROID
+        inlineEditor_->setInputMethodHints(Qt::ImhNoPredictiveText);
+#endif
         inlineEditor_->installEventFilter(this);
         connect(inlineEditor_, &QLineEdit::editingFinished, this, [this]() {
             finishRename(true);
@@ -3017,6 +3084,9 @@ public:
         searchInput_ = new QLineEdit(card_);
         searchInput_->setPlaceholderText("Search notes...");
         searchInput_->setFrame(false);
+#ifdef Q_OS_ANDROID
+        searchInput_->setInputMethodHints(Qt::ImhNoPredictiveText);
+#endif
         searchInput_->installEventFilter(this);
 
         resultsList_ = new QListWidget(card_);
@@ -4318,7 +4388,7 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName("mimenotes");
     QApplication::setApplicationDisplayName("Mime Notes");
     QApplication::setDesktopFileName("mimenotes");
-    QApplication::setApplicationVersion("1.2.1");
+    QApplication::setApplicationVersion("1.2.2");
 
     QIcon appIcon = QIcon::fromTheme("mimenotes");
     if (appIcon.isNull()) {
