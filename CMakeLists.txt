@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(mimenotes VERSION 1.1.0 LANGUAGES C CXX)
+project(mimenotes VERSION 1.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -55,10 +55,16 @@ elseif(ANDROID)
         QT_ANDROID_PACKAGE_NAME "com.psurrena.mimenotes"
         QT_ANDROID_APP_NAME "Mime Notes"
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
-        QT_ANDROID_VERSION_CODE 2
+        QT_ANDROID_VERSION_CODE 3
         QT_ANDROID_MIN_SDK_VERSION 26
         QT_ANDROID_TARGET_SDK_VERSION 34
     )
+    set(ANDROID_PKG_DIR "${CMAKE_CURRENT_BINARY_DIR}/android-pkg")
+    if(EXISTS "${ANDROID_PKG_DIR}/AndroidManifest.xml")
+        set_target_properties(mimenotes PROPERTIES
+            QT_ANDROID_PACKAGE_SOURCE_DIR "${ANDROID_PKG_DIR}"
+        )
+    endif()
 endif()
 
 qt_finalize_executable(mimenotes)

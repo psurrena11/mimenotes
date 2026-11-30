@@ -1,7 +1,6 @@
 <svg width="89" height="89" viewBox="0 0 89 89" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="89" height="89" fill="#F5F5F5"/>
-<g id="app icon">
-<rect width="89" height="89" fill="#212421"/>
+<g id="app icon" clip-path="url(#icon_clip)">
+<rect width="89" height="89" rx="20" fill="#212421"/>
 <circle id="Ellipse 7" cx="45" cy="31" r="27" fill="white"/>
 <circle id="Ellipse 8" cx="45" cy="48" r="5" fill="#FF8FBE"/>
 <rect id="Rectangle 3" x="30" y="63" width="30" height="4" fill="#FF8FBE"/>
@@ -13,6 +12,9 @@
 <rect id="Rectangle 6" x="45" width="44" height="89" fill="url(#paint0_linear_0_1)"/>
 </g>
 <defs>
+<clipPath id="icon_clip">
+<rect width="89" height="89" rx="20"/>
+</clipPath>
 <linearGradient id="paint0_linear_0_1" x1="38.5" y1="53" x2="89" y2="52.5" gradientUnits="userSpaceOnUse">
 <stop stop-color="#212421" stop-opacity="0"/>
 <stop offset="1" stop-color="#212421"/>

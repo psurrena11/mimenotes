@@ -99,10 +99,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Ninja build tool
+      - name: Install Ninja and SVG icon tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build
+          sudo apt-get install -y ninja-build librsvg2-bin
 
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v4
@@ -138,6 +138,74 @@ jobs:
           dir: '${{ runner.temp }}/qt-android'
           cache: 'true'
           cache-key-prefix: 'qt-android'
+
+      - name: Generate Android launcher icon and manifest
+        run: |
+          QT_ANDROID="${QT_ROOT_DIR}"
+          PKG_DIR="build-android/android-pkg"
+          mkdir -p "$PKG_DIR/res/values" "$PKG_DIR/res/mipmap-anydpi-v26"
+
+          # Create adaptive-icon foreground SVG (mimenotes.svg scaled inside Android 108dp safe zone)
+          python3 - <<'PY'
+          import re, pathlib
+          svg = pathlib.Path("mimenotes.svg").read_text(encoding="utf-8")
+          inner = re.sub(r'^<svg[^>]*>', '', svg.strip(), count=1)
+          inner = re.sub(r'</svg>\s*$', '', inner, count=1)
+          fg = (
+              '<svg width="108" height="108" viewBox="0 0 108 108" fill="none" xmlns="http://www.w3.org/2000/svg">\n'
+              '<g transform="translate(21.96 21.96) scale(0.72)">\n'
+              + inner +
+              '\n</g>\n</svg>\n'
+          )
+          pathlib.Path("build-android/ic_foreground.svg").write_text(fg, encoding="utf-8")
+          PY
+
+          declare -A LEGACY_SIZES=([mdpi]=48 [hdpi]=72 [xhdpi]=96 [xxhdpi]=144 [xxxhdpi]=192)
+          declare -A ADAPTIVE_SIZES=([mdpi]=108 [hdpi]=162 [xhdpi]=216 [xxhdpi]=324 [xxxhdpi]=432)
+          for dpi in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p "$PKG_DIR/res/mipmap-${dpi}"
+            rsvg-convert -w "${LEGACY_SIZES[$dpi]}" -h "${LEGACY_SIZES[$dpi]}" mimenotes.svg \
+              -o "$PKG_DIR/res/mipmap-${dpi}/ic_launcher.png"
+            rsvg-convert -w "${ADAPTIVE_SIZES[$dpi]}" -h "${ADAPTIVE_SIZES[$dpi]}" build-android/ic_foreground.svg \
+              -o "$PKG_DIR/res/mipmap-${dpi}/ic_launcher_foreground.png"
+          done
+
+          cat <<'EOF' > "$PKG_DIR/res/values/colors.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#212421</color>
+          </resources>
+          EOF
+
+          cat <<'EOF' > "$PKG_DIR/res/mipmap-anydpi-v26/ic_launcher.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+          # Copy Qt 6.8's own AndroidManifest.xml template and wire icon + app label
+          TEMPLATE="${QT_ANDROID}/src/android/templates/AndroidManifest.xml"
+          cp "$TEMPLATE" "$PKG_DIR/AndroidManifest.xml"
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("build-android/android-pkg/AndroidManifest.xml")
+          xml = p.read_text(encoding="utf-8")
+          def patch_app_tag(m):
+              tag = m.group(0)
+              if 'android:icon=' in tag:
+                  tag = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', tag)
+              else:
+                  tag = tag.replace('<application', '<application android:icon="@mipmap/ic_launcher"', 1)
+              if 'android:label=' in tag:
+                  tag = re.sub(r'android:label="[^"]*"', 'android:label="Mime Notes"', tag)
+              else:
+                  tag = tag.replace('<application', '<application android:label="Mime Notes"', 1)
+              return tag
+          xml = re.sub(r'<application\b[^>]*>', patch_app_tag, xml, count=1, flags=re.S)
+          p.write_text(xml, encoding="utf-8")
+          PY
 
       - name: Configure and build Android APK
         run: |
