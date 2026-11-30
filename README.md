@@ -12,7 +12,9 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
 | **macOS (Apple Silicon)** | `MimeNotes-macOS-arm64.dmg` | Open DMG and drag **Mime Notes** to Applications |
 | **Android (arm64)** | `MimeNotes-Android-arm64.apk` | Sideload `.apk` directly on Android 8.0+ |
 
-> **First launch note (macOS)**: Prebuilt macOS releases are not currently Apple-notarized. Right-click **Mime Notes.app** → **Open** (or allow in System Settings → Privacy & Security).
+> **First launch notes**:
+> - **macOS**: Prebuilt macOS releases are not currently Apple-notarized. Right-click **Mime Notes.app** → **Open** (or allow in System Settings → Privacy & Security).
+> - **Android**: CI builds are self-signed per release, so uninstall any previous sideloaded version before installing a newer `.apk`.
 
 ## Features
 
@@ -65,9 +67,10 @@ Mime Notes looks for `config.json` in:
 3. Your OS user config directory (auto-created with default `config.json` and `themes/` on first launch):
    - **Linux**: `~/.config/mimenotes/config.json`
    - **macOS**: `~/Library/Application Support/mimenotes/config.json`
-   - **Windows**: `%LOCALAPPDATA%\mimenotes\config.json`
+   - **Android**: App-private data directory (`AppDataLocation/config.json`, notes in `AppDataLocation/Mimenotes/`)
+   - **Windows** *(source/CMake builds)*: `%LOCALAPPDATA%\mimenotes\config.json`
 
-Example [config.json](file:///home/psurrena/Projects/notes/config.json):
+Example [config.json](config.json):
 
 ```json
 {
@@ -112,9 +115,9 @@ Example [config.json](file:///home/psurrena/Projects/notes/config.json):
 
 Themes live in the `themes/` folder and control window dimensions, background/selection/divider/scrollbar colors, header and editor font families, font weights, font sizes, and the 4 typing colors:
 
-- [themes/default.json](file:///home/psurrena/Projects/notes/themes/default.json) — Figma dark theme (`#212421`, `Inter` `16px` editor / `14px` Semi-Bold header).
-- [themes/monospace-dark.json](file:///home/psurrena/Projects/notes/themes/monospace-dark.json) — Dark monospace theme (`JetBrainsMono Nerd Font`, `16px`).
-- [themes/paper-light.json](file:///home/psurrena/Projects/notes/themes/paper-light.json) — Warm light paper theme (`#F7F4EE`, `Inter` `16px`).
+- [themes/default.json](themes/default.json) — Figma dark theme (`#212421`, `Inter` `16px` editor / `14px` Semi-Bold header).
+- [themes/monospace-dark.json](themes/monospace-dark.json) — Dark monospace theme (`JetBrainsMono Nerd Font`, `16px`).
+- [themes/paper-light.json](themes/paper-light.json) — Warm light paper theme (`#F7F4EE`, `Inter` `16px`).
 
 Switch themes either by changing `"theme"` in `config.json` or passing `--theme <name>`:
 
@@ -127,7 +130,7 @@ Switch themes either by changing `"theme"` in `config.json` or passing `--theme 
 
 ### 1. Prerequisites
 
-Ensure a C++17 compiler (`g++`), `make`, `pkg-config`, and Qt6 Widgets development headers are installed:
+Ensure a C++17 compiler (`g++`), `make`, `pkg-config`, and Qt6 Widgets + Qt6 SVG development headers are installed:
 
 - **Arch Linux**:
   ```bash
