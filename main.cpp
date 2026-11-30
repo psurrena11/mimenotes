@@ -2,6 +2,7 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
@@ -44,6 +45,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QToolTip>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -307,6 +309,26 @@ QFont makeFontWithFallback(const QString &primaryFamily, int pixelSize, QFont::W
     return font;
 }
 
+QFont makeMonospaceFontWithFallback(int pixelSize, QFont::Weight weight = QFont::Normal, bool italic = false) {
+    QFont font;
+    QStringList families;
+    families << QStringLiteral("JetBrainsMono Nerd Font")
+             << QStringLiteral("JetBrains Mono")
+             << QStringLiteral("Fira Code")
+             << QStringLiteral("Cascadia Code")
+             << QStringLiteral("SF Mono")
+             << QStringLiteral("Menlo")
+             << QStringLiteral("Consolas")
+             << QStringLiteral("Roboto Mono")
+             << QStringLiteral("DejaVu Sans Mono")
+             << QStringLiteral("Monospace");
+    font.setFamilies(families);
+    font.setPixelSize(std::clamp(pixelSize, 8, 72));
+    font.setWeight(weight);
+    font.setItalic(italic);
+    return font;
+}
+
 QString expandTilde(const QString &path) {
     QString t = path.trimmed();
     if (t == QLatin1String("~")) {
@@ -355,13 +377,21 @@ bool isMarkdownFile(const QString &path) {
 QString stripMarkdownForPreview(const QString &line) {
     QString s = line.trimmed();
     static const QRegularExpression kHeadingRe(QStringLiteral("^#{1,6}\\s+"));
+    static const QRegularExpression kQuoteRe(QStringLiteral("^>\\s*"));
+    static const QRegularExpression kTaskRe(QStringLiteral("^[-*]\\s+\\[[ xX]\\]\\s+"));
+    static const QRegularExpression kLinkRe(QStringLiteral("\\[([^\\]]+)\\]\\([^)]+\\)"));
     static const QRegularExpression kTagRe(QStringLiteral("</?(?:span|mark|small|b|strong|i|em)(?:\\s+[^>]*)?>"),
                                            QRegularExpression::CaseInsensitiveOption);
     s.remove(kHeadingRe);
+    s.remove(kQuoteRe);
+    s.remove(kTaskRe);
+    s.replace(kLinkRe, QStringLiteral("\\1"));
     s.remove(kTagRe);
     s.replace(QStringLiteral("***"), QString());
     s.replace(QStringLiteral("**"), QString());
+    s.replace(QStringLiteral("~~"), QString());
     s.replace(QStringLiteral("=="), QString());
+    s.replace(QLatin1Char('`'), QString());
     s.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
     s.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
     s.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
@@ -724,6 +754,15 @@ public:
     }
 
     static constexpr int kSmallBlockProperty = QTextFormat::UserProperty + 1;
+    static constexpr int kBlockquoteProperty = QTextFormat::UserProperty + 2;
+    static constexpr int kTaskStateProperty  = QTextFormat::UserProperty + 3; // 0=none, 1=unchecked, 2=checked
+    static constexpr int kInlineCodeProperty = QTextFormat::UserProperty + 4;
+
+    QColor inlineCodeBackground() const {
+        return theme_.background.lightness() < 128
+                   ? theme_.background.lighter(145)
+                   : theme_.background.darker(108);
+    }
 
     std::function<void(bool)> onLeaderModeChanged;
     std::function<void()> onFormattingChanged;
@@ -1161,6 +1200,9 @@ public:
             QString text;
             bool bold = false;
             bool italic = false;
+            bool strike = false;
+            bool isCode = false;
+            QString anchorHref;
             QString fgHex; // empty => default theme text color
             QString bgHex; // empty => no highlight
         };
@@ -1187,14 +1229,17 @@ public:
                 if (r.text.isEmpty()) {
                     continue;
                 }
-                if (!r.bold && !r.italic) {
-                    QString esc = escapeForMd(r.text);
-                    out += esc;
-                    prevEndedWithStar = esc.endsWith(QLatin1Char('*'));
+                if (r.isCode) {
+                    QString codeText = r.text;
+                    QString fence = codeText.contains(QLatin1Char('`'))
+                                        ? QStringLiteral("``")
+                                        : QStringLiteral("`");
+                    out += fence + codeText + fence;
+                    prevEndedWithStar = false;
                     continue;
                 }
 
-                // Keep leading/trailing whitespace outside Markdown * delimiters
+                // Keep leading/trailing whitespace outside Markdown delimiters
                 int firstNonSpace = 0;
                 while (firstNonSpace < r.text.size() && r.text[firstNonSpace].isSpace()) {
                     ++firstNonSpace;
@@ -1204,11 +1249,11 @@ public:
                     --lastNonSpace;
                 }
 
-                if (firstNonSpace > lastNonSpace) {
-                    // Whitespace-only run
+                if ((!r.bold && !r.italic && !r.strike && r.anchorHref.isEmpty()) ||
+                    firstNonSpace > lastNonSpace) {
                     QString esc = escapeForMd(r.text);
                     out += esc;
-                    prevEndedWithStar = false;
+                    prevEndedWithStar = esc.endsWith(QLatin1Char('*'));
                     Q_UNUSED(isHighlighted);
                     continue;
                 }
@@ -1217,25 +1262,37 @@ public:
                 QString core = escapeForMd(r.text.mid(firstNonSpace, lastNonSpace - firstNonSpace + 1));
                 QString trail = escapeForMd(r.text.mid(lastNonSpace + 1));
 
-                bool useHtmlTags = prevEndedWithStar && lead.isEmpty();
-                out += lead;
-                if (useHtmlTags) {
-                    if (r.bold && r.italic) {
-                        out += QStringLiteral("<b><i>") + core + QStringLiteral("</i></b>");
-                    } else if (r.bold) {
-                        out += QStringLiteral("<b>") + core + QStringLiteral("</b>");
+                QString formatted = core;
+                bool endedWithStar = false;
+                if (r.bold || r.italic) {
+                    bool useHtmlTags = prevEndedWithStar && lead.isEmpty() && !r.strike && r.anchorHref.isEmpty();
+                    if (useHtmlTags) {
+                        if (r.bold && r.italic) {
+                            formatted = QStringLiteral("<b><i>") + formatted + QStringLiteral("</i></b>");
+                        } else if (r.bold) {
+                            formatted = QStringLiteral("<b>") + formatted + QStringLiteral("</b>");
+                        } else {
+                            formatted = QStringLiteral("<i>") + formatted + QStringLiteral("</i>");
+                        }
                     } else {
-                        out += QStringLiteral("<i>") + core + QStringLiteral("</i>");
+                        QString marker = (r.bold && r.italic)
+                                             ? QStringLiteral("***")
+                                             : (r.bold ? QStringLiteral("**") : QStringLiteral("*"));
+                        formatted = marker + formatted + marker;
+                        endedWithStar = true;
                     }
-                    prevEndedWithStar = false;
-                } else {
-                    QString marker = (r.bold && r.italic)
-                                         ? QStringLiteral("***")
-                                         : (r.bold ? QStringLiteral("**") : QStringLiteral("*"));
-                    out += marker + core + marker;
-                    prevEndedWithStar = trail.isEmpty();
                 }
-                out += trail;
+                if (r.strike) {
+                    formatted = QStringLiteral("~~") + formatted + QStringLiteral("~~");
+                    endedWithStar = false;
+                }
+                if (!r.anchorHref.isEmpty()) {
+                    formatted = QStringLiteral("[%1](%2)").arg(formatted, r.anchorHref);
+                    endedWithStar = false;
+                }
+
+                out += lead + formatted + trail;
+                prevEndedWithStar = endedWithStar && trail.isEmpty();
             }
             return out;
         };
@@ -1251,7 +1308,11 @@ public:
                 continue;
             }
 
+            QTextBlockFormat bfmt = block.blockFormat();
             int tier = blockSizeTier(block);
+            bool isQuote = bfmt.boolProperty(kBlockquoteProperty);
+            int taskState = bfmt.intProperty(kTaskStateProperty);
+
             QList<MdRun> runs;
             for (auto it = block.begin(); !it.atEnd(); ++it) {
                 QTextFragment frag = it.fragment();
@@ -1261,11 +1322,14 @@ public:
 
                 QTextCharFormat fmt = frag.charFormat();
                 QFont f = fmt.font();
-                bool bold = f.weight() >= QFont::Bold;
-                bool italic = f.italic();
+                bool isCode = fmt.boolProperty(kInlineCodeProperty);
+                bool bold = !isCode && (f.weight() >= QFont::Bold);
+                bool italic = !isCode && f.italic();
+                bool strike = !isCode && f.strikeOut();
+                QString href = fmt.isAnchor() ? fmt.anchorHref().trimmed() : QString();
 
                 QString bgHex;
-                if (fmt.background().style() != Qt::NoBrush) {
+                if (!isCode && fmt.background().style() != Qt::NoBrush) {
                     QColor bgCol = fmt.background().color();
                     if (bgCol.isValid() && bgCol.alpha() > 0) {
                         bgHex = bgCol.name(QColor::HexRgb).toUpper();
@@ -1273,7 +1337,7 @@ public:
                 }
 
                 QString fgHex;
-                if (bgHex.isEmpty()) {
+                if (!isCode && bgHex.isEmpty() && href.isEmpty()) {
                     QColor fgCol = fmt.foreground().color();
                     if (fgCol.isValid() && fgCol.alpha() > 0 && fgCol.rgb() != defaultRgb) {
                         fgHex = fgCol.name(QColor::HexRgb).toUpper();
@@ -1283,11 +1347,14 @@ public:
                 if (!runs.isEmpty() &&
                     runs.last().bold == bold &&
                     runs.last().italic == italic &&
+                    runs.last().strike == strike &&
+                    runs.last().isCode == isCode &&
+                    runs.last().anchorHref == href &&
                     runs.last().fgHex == fgHex &&
                     runs.last().bgHex == bgHex) {
                     runs.last().text += txt;
                 } else {
-                    runs.append(MdRun{txt, bold, italic, fgHex, bgHex});
+                    runs.append(MdRun{txt, bold, italic, strike, isCode, href, fgHex, bgHex});
                 }
             }
 
@@ -1315,7 +1382,13 @@ public:
                 }
             }
 
-            if (tier == 3) {
+            if (taskState == 1) {
+                lines.append(QStringLiteral("- [ ] ") + lineMd);
+            } else if (taskState == 2) {
+                lines.append(QStringLiteral("- [x] ") + lineMd);
+            } else if (isQuote) {
+                lines.append(QStringLiteral("> ") + lineMd);
+            } else if (tier == 3) {
                 lines.append(QStringLiteral("# ") + lineMd);
             } else if (tier == 2) {
                 lines.append(QStringLiteral("## ") + lineMd);
@@ -1344,6 +1417,8 @@ public:
 
         static const QRegularExpression kHrRe(QStringLiteral("^\\s*(?:(?:-\\s*){3,}|(?:\\*\\s*){3,}|(?:_\\s*){3,})\\s*$"));
         static const QRegularExpression kHeadingRe(QStringLiteral("^(#{1,6})\\s+(.*)$"));
+        static const QRegularExpression kTaskRe(QStringLiteral("^\\s*[-*]\\s+\\[([ xX])\\]\\s*(.*)$"));
+        static const QRegularExpression kQuoteRe(QStringLiteral("^>\\s?(.*)$"));
 
         QTextCursor cursor(document());
         cursor.beginEditBlock();
@@ -1358,6 +1433,9 @@ public:
                 QTextBlockFormat bfmt;
                 bfmt.setHeadingLevel(0);
                 bfmt.setProperty(kSmallBlockProperty, false);
+                bfmt.setProperty(kBlockquoteProperty, false);
+                bfmt.setProperty(kTaskStateProperty, 0);
+                bfmt.setLeftMargin(0);
                 cursor.setBlockFormat(bfmt);
 
                 QTextCharFormat divFmt;
@@ -1372,8 +1450,20 @@ public:
             }
 
             int tier = 0;
+            bool isQuote = false;
+            int taskState = 0;
+
+            QRegularExpressionMatch tm = kTaskRe.match(line);
+            QRegularExpressionMatch qm = kQuoteRe.match(line);
             QRegularExpressionMatch hm = kHeadingRe.match(line);
-            if (hm.hasMatch()) {
+
+            if (tm.hasMatch()) {
+                taskState = (tm.captured(1).compare(QLatin1String("x"), Qt::CaseInsensitive) == 0) ? 2 : 1;
+                line = tm.captured(2);
+            } else if (qm.hasMatch()) {
+                isQuote = true;
+                line = qm.captured(1);
+            } else if (hm.hasMatch()) {
                 int hashes = hm.captured(1).size();
                 if (hashes == 1) tier = 3;
                 else if (hashes == 2) tier = 2;
@@ -1394,6 +1484,9 @@ public:
             QTextBlockFormat bfmt;
             bfmt.setHeadingLevel(tier == 3 ? 1 : (tier == 2 ? 2 : (tier == 1 ? 3 : 0)));
             bfmt.setProperty(kSmallBlockProperty, tier == -1);
+            bfmt.setProperty(kBlockquoteProperty, isQuote);
+            bfmt.setProperty(kTaskStateProperty, taskState);
+            bfmt.setLeftMargin(taskState > 0 ? 22 : (isQuote ? 14 : 0));
             cursor.setBlockFormat(bfmt);
 
             int px = pixelSizeForTier(tier);
@@ -1437,26 +1530,105 @@ protected:
     void paintEvent(QPaintEvent *event) override {
         QTextEdit::paintEvent(event);
 
-        // Draw crisp full-width horizontal divider lines for any divider block
+        // Draw crisp full-width horizontal divider lines, blockquote accent bars, and task checkboxes
         QPainter p(viewport());
         p.setRenderHint(QPainter::Antialiasing, true);
-        p.setPen(QPen(theme_.dividerColor, 1.0));
 
         QTextBlock block = document()->begin();
         int vpHeight = viewport()->height();
         int vpWidth = viewport()->width();
 
         while (block.isValid()) {
-            if (block.isVisible() && isDividerBlock(block)) {
+            if (block.isVisible()) {
                 QTextCursor bc(block);
                 QRect r = cursorRect(bc);
                 if (r.bottom() >= 0 && r.top() <= vpHeight) {
-                    int y = r.center().y();
-                    p.drawLine(0, y, vpWidth, y);
+                    if (isDividerBlock(block)) {
+                        p.setPen(QPen(theme_.dividerColor, 1.0));
+                        int y = r.center().y();
+                        p.drawLine(0, y, vpWidth, y);
+                    } else {
+                        QTextBlockFormat bfmt = block.blockFormat();
+                        if (bfmt.boolProperty(kBlockquoteProperty)) {
+                            QTextCursor endBc(block);
+                            endBc.movePosition(QTextCursor::EndOfBlock);
+                            QRect endR = cursorRect(endBc);
+                            int topY = r.top() + 2;
+                            int botY = std::max(r.bottom(), endR.bottom()) - 2;
+                            QColor barCol = theme_.activeToolColor;
+                            barCol.setAlpha(150);
+                            p.setPen(Qt::NoPen);
+                            p.setBrush(barCol);
+                            p.drawRoundedRect(QRectF(2.0, topY, 2.5, std::max(8, botY - topY)), 1.25, 1.25);
+                        }
+                        int taskState = bfmt.intProperty(kTaskStateProperty);
+                        if (taskState == 1 || taskState == 2) {
+                            qreal boxSize = 13.0;
+                            qreal boxX = 2.0;
+                            qreal boxY = r.center().y() - boxSize / 2.0;
+                            QRectF boxR(boxX, boxY, boxSize, boxSize);
+                            if (taskState == 2) {
+                                p.setPen(Qt::NoPen);
+                                p.setBrush(theme_.activeToolColor);
+                                p.drawRoundedRect(boxR, 3.0, 3.0);
+                                p.setPen(QPen(theme_.background, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                                p.setBrush(Qt::NoBrush);
+                                QPainterPath check;
+                                check.moveTo(boxX + 3.0, boxY + 6.7);
+                                check.lineTo(boxX + 5.6, boxY + 9.4);
+                                check.lineTo(boxX + 10.2, boxY + 3.8);
+                                p.drawPath(check);
+                            } else {
+                                p.setPen(QPen(theme_.inactiveTabColor, 1.4));
+                                p.setBrush(Qt::NoBrush);
+                                p.drawRoundedRect(boxR, 3.0, 3.0);
+                            }
+                        }
+                    }
                 }
             }
             block = block.next();
         }
+    }
+
+    void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton) {
+            // 1. Toggle task checkbox when clicking in the left checkbox gutter
+            QPoint pos = event->pos();
+            if (pos.x() >= 0 && pos.x() <= 22) {
+                QTextCursor c = cursorForPosition(QPoint(24, pos.y()));
+                QTextBlock blk = c.block();
+                int taskState = blk.isValid() ? blk.blockFormat().intProperty(kTaskStateProperty) : 0;
+                if (taskState == 1 || taskState == 2) {
+                    QTextCursor bc(blk);
+                    QRect r = cursorRect(bc);
+                    if (pos.y() >= r.top() - 4 && pos.y() <= r.bottom() + 4) {
+                        QTextBlockFormat bfmt = blk.blockFormat();
+                        bfmt.setProperty(kTaskStateProperty, (taskState == 2) ? 1 : 2);
+                        bc.beginEditBlock();
+                        bc.setBlockFormat(bfmt);
+                        bc.endEditBlock();
+                        viewport()->update();
+                        if (onFormattingChanged) {
+                            onFormattingChanged();
+                        }
+                        event->accept();
+                        return;
+                    }
+                }
+            }
+
+            // 2. Ctrl+Click (or Cmd+Click on macOS) opens Markdown links
+            if (event->modifiers() & Qt::ControlModifier) {
+                QString href = anchorAt(pos);
+                if (!href.isEmpty()) {
+                    QDesktopServices::openUrl(QUrl::fromUserInput(href));
+                    event->accept();
+                    return;
+                }
+            }
+        }
+        QTextEdit::mousePressEvent(event);
     }
 
     void keyPressEvent(QKeyEvent *event) override {
@@ -1700,15 +1872,24 @@ protected:
                     event->accept();
                     return;
                 }
-                if (cursor.atBlockStart() && blockSizeTier(cursor.block()) != 0) {
+                if (cursor.atBlockStart() &&
+                    (blockSizeTier(cursor.block()) != 0 ||
+                     cursor.block().blockFormat().boolProperty(kBlockquoteProperty) ||
+                     cursor.block().blockFormat().intProperty(kTaskStateProperty) > 0)) {
                     suppressCursorSync_ = true;
-                    QTextCursor editCursor(document());
+                    QTextCursor editCursor(cursor.block());
                     editCursor.beginEditBlock();
+                    QTextBlockFormat bfmt = cursor.block().blockFormat();
+                    bfmt.setProperty(kBlockquoteProperty, false);
+                    bfmt.setProperty(kTaskStateProperty, 0);
+                    bfmt.setLeftMargin(0);
+                    editCursor.setBlockFormat(bfmt);
                     applyTierToBlock(cursor.block(), 0);
                     editCursor.endEditBlock();
                     activeFontSize_ = pixelSizeForTier(0);
                     applyTypingFormatToCursor();
                     suppressCursorSync_ = false;
+                    viewport()->update();
                     if (onFormattingChanged) {
                         onFormattingChanged();
                     }
@@ -1766,31 +1947,79 @@ protected:
             }
         }
 
-        // 4B. Pressing Enter at the end of a heading/small line starts the next line as Normal text
+        // 4B. Smart Enter on headings, blockquotes, and task checkboxes
         if (!cursor.hasSelection() &&
             !isDividerBlock(cursor.block()) &&
             (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
-            noModifiers &&
-            cursor.atBlockEnd() &&
-            blockSizeTier(cursor.block()) != 0) {
-            suppressCursorSync_ = true;
-            cursor.beginEditBlock();
-            QTextBlockFormat normalBfmt;
-            normalBfmt.setHeadingLevel(0);
-            normalBfmt.setProperty(kSmallBlockProperty, false);
-            activeFontSize_ = pixelSizeForTier(0);
-            QTextCharFormat normalCfmt = currentTypingCharFormat();
-            cursor.insertBlock(normalBfmt, normalCfmt);
-            cursor.setCharFormat(normalCfmt);
-            cursor.endEditBlock();
-            setTextCursor(cursor);
-            applyTypingFormatToCursor();
-            suppressCursorSync_ = false;
-            if (onToolbarSyncNeeded) {
-                onToolbarSyncNeeded();
+            noModifiers) {
+            QTextBlockFormat curBfmt = cursor.block().blockFormat();
+            bool isQuote = curBfmt.boolProperty(kBlockquoteProperty);
+            int taskState = curBfmt.intProperty(kTaskStateProperty);
+            bool blockEmpty = cursor.block().text().trimmed().isEmpty();
+
+            if ((isQuote || taskState > 0) && blockEmpty) {
+                // Pressing Enter on an empty task/blockquote exits back to a normal paragraph
+                suppressCursorSync_ = true;
+                cursor.beginEditBlock();
+                curBfmt.setProperty(kBlockquoteProperty, false);
+                curBfmt.setProperty(kTaskStateProperty, 0);
+                curBfmt.setLeftMargin(0);
+                cursor.setBlockFormat(curBfmt);
+                cursor.endEditBlock();
+                setTextCursor(cursor);
+                applyTypingFormatToCursor();
+                suppressCursorSync_ = false;
+                viewport()->update();
+                if (onFormattingChanged) {
+                    onFormattingChanged();
+                }
+                event->accept();
+                return;
             }
-            event->accept();
-            return;
+            if (taskState > 0 && cursor.atBlockEnd()) {
+                // Pressing Enter at end of a non-empty task creates a new unchecked task
+                suppressCursorSync_ = true;
+                cursor.beginEditBlock();
+                QTextBlockFormat nextBfmt;
+                nextBfmt.setHeadingLevel(0);
+                nextBfmt.setProperty(kSmallBlockProperty, false);
+                nextBfmt.setProperty(kBlockquoteProperty, false);
+                nextBfmt.setProperty(kTaskStateProperty, 1);
+                nextBfmt.setLeftMargin(22);
+                QTextCharFormat nextCfmt = currentTypingCharFormat();
+                cursor.insertBlock(nextBfmt, nextCfmt);
+                cursor.setCharFormat(nextCfmt);
+                cursor.endEditBlock();
+                setTextCursor(cursor);
+                applyTypingFormatToCursor();
+                suppressCursorSync_ = false;
+                viewport()->update();
+                event->accept();
+                return;
+            }
+            if (cursor.atBlockEnd() && blockSizeTier(cursor.block()) != 0) {
+                suppressCursorSync_ = true;
+                cursor.beginEditBlock();
+                QTextBlockFormat normalBfmt;
+                normalBfmt.setHeadingLevel(0);
+                normalBfmt.setProperty(kSmallBlockProperty, false);
+                normalBfmt.setProperty(kBlockquoteProperty, false);
+                normalBfmt.setProperty(kTaskStateProperty, 0);
+                normalBfmt.setLeftMargin(0);
+                activeFontSize_ = pixelSizeForTier(0);
+                QTextCharFormat normalCfmt = currentTypingCharFormat();
+                cursor.insertBlock(normalBfmt, normalCfmt);
+                cursor.setCharFormat(normalCfmt);
+                cursor.endEditBlock();
+                setTextCursor(cursor);
+                applyTypingFormatToCursor();
+                suppressCursorSync_ = false;
+                if (onToolbarSyncNeeded) {
+                    onToolbarSyncNeeded();
+                }
+                event->accept();
+                return;
+            }
         }
 
         // 5. Ensure typed characters always use the currently selected typing color/bold/italic/size
@@ -1800,50 +2029,9 @@ protected:
 
         QTextEdit::keyPressEvent(event);
 
-        // 6A. Auto-convert "# ", "## ", "### " typed at the start of a line into Markdown headings
-        if (event->text() == QLatin1String(" ") && noModifiers) {
-            QTextCursor after = textCursor();
-            QTextBlock blk = after.block();
-            if (!after.hasSelection() && !isDividerBlock(blk)) {
-                int posInBlk = after.positionInBlock();
-                QString prefix = blk.text().left(posInBlk);
-                int targetTier = 0;
-                if (prefix == QLatin1String("# ")) targetTier = 3;
-                else if (prefix == QLatin1String("## ")) targetTier = 2;
-                else if (prefix == QLatin1String("### ")) targetTier = 1;
-
-                if (targetTier > 0) {
-                    suppressCursorSync_ = true;
-                    after.beginEditBlock();
-                    after.movePosition(QTextCursor::StartOfBlock);
-                    after.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, prefix.size());
-                    after.removeSelectedText();
-                    applyTierToBlock(after.block(), targetTier);
-                    after.endEditBlock();
-                    setTextCursor(after);
-                    activeFontSize_ = pixelSizeForTier(targetTier);
-                    applyTypingFormatToCursor();
-                    suppressCursorSync_ = false;
-                    if (onFormattingChanged) {
-                        onFormattingChanged();
-                    }
-                    return;
-                }
-            }
-        }
-
-        // 6B. Check if the user just finished typing the divider trigger (default "---")
-        const QString &divTrig = keys_.dividerTrigger;
-        if (!divTrig.isEmpty() && !event->text().isEmpty() &&
-            divTrig.endsWith(event->text())) {
-            QTextCursor after = textCursor();
-            QTextBlock blk = after.block();
-            int posInBlk = after.positionInBlock();
-            QString prefix = blk.text().left(posInBlk);
-
-            if (prefix.endsWith(divTrig)) {
-                convertTypedTriggerToDivider(after, divTrig.size());
-            }
+        // 6. Live Markdown conversion (#, ##, ###, >, - [ ], ---, **bold**, *italic*, ~~strike~~, `code`, ==hl==, [link](url))
+        if (!event->text().isEmpty() && noModifiers) {
+            tryConvertLiveMarkdown(event->text());
         }
     }
 
@@ -1866,34 +2054,7 @@ protected:
         QTextEdit::inputMethodEvent(event);
 
         if (event && !event->commitString().isEmpty()) {
-            QTextCursor after = textCursor();
-            QTextBlock blk = after.block();
-            if (!after.hasSelection() && !isDividerBlock(blk)) {
-                int posInBlk = after.positionInBlock();
-                QString prefix = blk.text().left(posInBlk);
-                const QString &divTrig = keys_.dividerTrigger;
-                if (!divTrig.isEmpty() && prefix.endsWith(divTrig)) {
-                    convertTypedTriggerToDivider(after, divTrig.size());
-                } else if (prefix == QLatin1String("# ") ||
-                           prefix == QLatin1String("## ") ||
-                           prefix == QLatin1String("### ")) {
-                    int targetTier = (prefix.size() == 2) ? 3 : ((prefix.size() == 3) ? 2 : 1);
-                    suppressCursorSync_ = true;
-                    after.beginEditBlock();
-                    after.movePosition(QTextCursor::StartOfBlock);
-                    after.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, prefix.size());
-                    after.removeSelectedText();
-                    applyTierToBlock(after.block(), targetTier);
-                    after.endEditBlock();
-                    setTextCursor(after);
-                    activeFontSize_ = pixelSizeForTier(targetTier);
-                    applyTypingFormatToCursor();
-                    suppressCursorSync_ = false;
-                    if (onFormattingChanged) {
-                        onFormattingChanged();
-                    }
-                }
-            }
+            tryConvertLiveMarkdown(event->commitString());
         }
         viewport()->update();
     }
@@ -1996,10 +2157,195 @@ private:
     struct InlineMdState {
         bool bold = false;
         bool italic = false;
+        bool strike = false;
+        bool isCode = false;
+        QString anchorHref;
         QColor fgColor;
         QColor bgColor;
         int pixelSize = 16;
     };
+
+    void tryConvertLiveMarkdown(const QString &insertedText) {
+        if (insertedText.isEmpty()) {
+            return;
+        }
+        QTextCursor after = textCursor();
+        QTextBlock blk = after.block();
+        if (after.hasSelection() || !blk.isValid() || isDividerBlock(blk)) {
+            return;
+        }
+
+        int posInBlk = after.positionInBlock();
+        QString prefix = blk.text().left(posInBlk);
+
+        // 1. Divider trigger (default "---")
+        const QString &divTrig = keys_.dividerTrigger;
+        if (!divTrig.isEmpty() && prefix.endsWith(divTrig)) {
+            convertTypedTriggerToDivider(after, divTrig.size());
+            return;
+        }
+
+        // 2. Block-level triggers on space: "# ", "## ", "### ", "> ", "- [ ] ", "- [x] ", "[] "
+        if (insertedText.endsWith(QLatin1Char(' '))) {
+            int targetTier = 0;
+            bool makeQuote = false;
+            int makeTask = 0;
+
+            if (prefix == QLatin1String("# ")) targetTier = 3;
+            else if (prefix == QLatin1String("## ")) targetTier = 2;
+            else if (prefix == QLatin1String("### ")) targetTier = 1;
+            else if (prefix == QLatin1String("> ")) makeQuote = true;
+            else if (prefix == QLatin1String("- [ ] ") || prefix == QLatin1String("* [ ] ") || prefix == QLatin1String("[] ")) makeTask = 1;
+            else if (prefix == QLatin1String("- [x] ") || prefix == QLatin1String("- [X] ") || prefix == QLatin1String("* [x] ") || prefix == QLatin1String("* [X] ")) makeTask = 2;
+
+            if (targetTier > 0 || makeQuote || makeTask > 0) {
+                suppressCursorSync_ = true;
+                after.beginEditBlock();
+                after.movePosition(QTextCursor::StartOfBlock);
+                after.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, prefix.size());
+                after.removeSelectedText();
+                if (targetTier > 0) {
+                    applyTierToBlock(after.block(), targetTier);
+                    activeFontSize_ = pixelSizeForTier(targetTier);
+                } else {
+                    QTextBlockFormat bfmt = after.block().blockFormat();
+                    bfmt.setProperty(kBlockquoteProperty, makeQuote);
+                    bfmt.setProperty(kTaskStateProperty, makeTask);
+                    bfmt.setLeftMargin(makeTask > 0 ? 22 : 14);
+                    after.setBlockFormat(bfmt);
+                }
+                after.endEditBlock();
+                setTextCursor(after);
+                applyTypingFormatToCursor();
+                suppressCursorSync_ = false;
+                viewport()->update();
+                if (onFormattingChanged) {
+                    onFormattingChanged();
+                }
+                return;
+            }
+        }
+
+        // 3. Inline Markdown triggers on closing delimiter: *, ~, `, =, )
+        QChar lastCh = insertedText.back();
+        if (lastCh != QLatin1Char('*') && lastCh != QLatin1Char('~') &&
+            lastCh != QLatin1Char('`') && lastCh != QLatin1Char('=') &&
+            lastCh != QLatin1Char(')')) {
+            return;
+        }
+
+        auto replaceSpanWithState = [&](int matchStartInBlk, int matchLen, const QString &innerText, const InlineMdState &st) {
+            suppressCursorSync_ = true;
+            QTextCursor c(document());
+            c.beginEditBlock();
+            c.setPosition(blk.position() + matchStartInBlk);
+            c.setPosition(blk.position() + matchStartInBlk + matchLen, QTextCursor::KeepAnchor);
+            c.removeSelectedText();
+            emitMarkdownChunk(c, innerText, st);
+            c.endEditBlock();
+            setTextCursor(c);
+            applyTypingFormatToCursor();
+            suppressCursorSync_ = false;
+            viewport()->update();
+            if (onFormattingChanged) {
+                onFormattingChanged();
+            }
+        };
+
+        int curPx = pixelSizeForTier(blockSizeTier(blk));
+
+        // 3A. Inline code: `code`
+        if (lastCh == QLatin1Char('`')) {
+            static const QRegularExpression kLiveCodeRe(QStringLiteral("`([^`\\n]+)`$"));
+            QRegularExpressionMatch m = kLiveCodeRe.match(prefix);
+            if (m.hasMatch()) {
+                InlineMdState st;
+                st.isCode = true;
+                st.pixelSize = curPx;
+                replaceSpanWithState(static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedLength()), m.captured(1), st);
+                return;
+            }
+        }
+
+        // 3B. Strikethrough: ~~text~~
+        if (lastCh == QLatin1Char('~')) {
+            static const QRegularExpression kLiveStrikeRe(QStringLiteral("~~([^~\\s][^~]*?[^~\\s]|[^~\\s])~~$"));
+            QRegularExpressionMatch m = kLiveStrikeRe.match(prefix);
+            if (m.hasMatch()) {
+                InlineMdState st;
+                st.strike = true;
+                st.fgColor = activeColor_;
+                st.pixelSize = curPx;
+                replaceSpanWithState(static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedLength()), m.captured(1), st);
+                return;
+            }
+        }
+
+        // 3C. Highlight: ==text==
+        if (lastCh == QLatin1Char('=')) {
+            static const QRegularExpression kLiveHlRe(QStringLiteral("==([^=\\s][^=]*?[^=\\s]|[^=\\s])==$"));
+            QRegularExpressionMatch m = kLiveHlRe.match(prefix);
+            if (m.hasMatch()) {
+                InlineMdState st;
+                st.bgColor = theme_.textColors[2];
+                st.fgColor = contrastTextColor(st.bgColor);
+                st.pixelSize = curPx;
+                replaceSpanWithState(static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedLength()), m.captured(1), st);
+                return;
+            }
+        }
+
+        // 3D. Link: [label](url)
+        if (lastCh == QLatin1Char(')')) {
+            static const QRegularExpression kLiveLinkRe(QStringLiteral("\\[([^\\]\\n]+)\\]\\(([^\\s)\\n]+)\\)$"));
+            QRegularExpressionMatch m = kLiveLinkRe.match(prefix);
+            if (m.hasMatch()) {
+                InlineMdState st;
+                st.anchorHref = m.captured(2);
+                st.pixelSize = curPx;
+                replaceSpanWithState(static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedLength()), m.captured(1), st);
+                return;
+            }
+        }
+
+        // 3E. Bold/Italic: ***text***, **text**, *text*
+        if (lastCh == QLatin1Char('*')) {
+            static const QRegularExpression kLiveBoldItalicRe(QStringLiteral("\\*\\*\\*([^*\\s][^*]*?[^*\\s]|[^*\\s])\\*\\*\\*$"));
+            QRegularExpressionMatch mbi = kLiveBoldItalicRe.match(prefix);
+            if (mbi.hasMatch()) {
+                InlineMdState st;
+                st.bold = true;
+                st.italic = true;
+                st.fgColor = activeColor_;
+                st.pixelSize = curPx;
+                replaceSpanWithState(static_cast<int>(mbi.capturedStart()), static_cast<int>(mbi.capturedLength()), mbi.captured(1), st);
+                return;
+            }
+            static const QRegularExpression kLiveBoldRe(QStringLiteral("(?<!\\*)\\*\\*([^*\\s][^*]*?[^*\\s]|[^*\\s])\\*\\*$"));
+            QRegularExpressionMatch mb = kLiveBoldRe.match(prefix);
+            if (mb.hasMatch()) {
+                InlineMdState st;
+                st.bold = true;
+                st.fgColor = activeColor_;
+                st.pixelSize = curPx;
+                replaceSpanWithState(static_cast<int>(mb.capturedStart()), static_cast<int>(mb.capturedLength()), mb.captured(1), st);
+                return;
+            }
+            // Single *italic* (only when not ending in ** so typing **bold** doesn't trigger prematurely)
+            if (prefix.size() >= 3 && !prefix.endsWith(QLatin1String("**"))) {
+                static const QRegularExpression kLiveItalicRe(QStringLiteral("(?<!\\*)\\*([^*\\s][^*]*?[^*\\s]|[^*\\s])\\*$"));
+                QRegularExpressionMatch mi = kLiveItalicRe.match(prefix);
+                if (mi.hasMatch()) {
+                    InlineMdState st;
+                    st.italic = true;
+                    st.fgColor = activeColor_;
+                    st.pixelSize = curPx;
+                    replaceSpanWithState(static_cast<int>(mi.capturedStart()), static_cast<int>(mi.capturedLength()), mi.captured(1), st);
+                    return;
+                }
+            }
+        }
+    }
 
     void applyTierToBlock(const QTextBlock &block, int tier) {
         if (!block.isValid() || isDividerBlock(block)) {
@@ -2094,18 +2440,35 @@ private:
             return;
         }
         QTextCharFormat fmt;
+        if (state.isCode) {
+            fmt.setProperty(kInlineCodeProperty, true);
+            fmt.setBackground(inlineCodeBackground());
+            fmt.setForeground(state.fgColor.isValid() ? state.fgColor : theme_.textColors[0]);
+            fmt.setFont(makeMonospaceFontWithFallback(std::max(11, state.pixelSize - 1)));
+            cursor.insertText(raw, fmt);
+            return;
+        }
         if (state.bgColor.isValid()) {
             fmt.setBackground(state.bgColor);
             fmt.setForeground(state.fgColor.isValid() ? state.fgColor : contrastTextColor(state.bgColor));
+        } else if (!state.anchorHref.isEmpty()) {
+            fmt.setBackground(Qt::NoBrush);
+            fmt.setForeground(state.fgColor.isValid() ? state.fgColor : theme_.activeToolColor);
+            fmt.setAnchor(true);
+            fmt.setAnchorHref(state.anchorHref);
+            fmt.setFontUnderline(true);
         } else {
             fmt.setBackground(Qt::NoBrush);
             fmt.setForeground(state.fgColor.isValid() ? state.fgColor : theme_.textColors[0]);
         }
-        fmt.setFont(makeFontWithFallback(
+        QFont font = makeFontWithFallback(
             theme_.editorFontFamily,
             state.pixelSize,
             state.bold ? QFont::Bold : theme_.editorFontWeight,
-            state.italic));
+            state.italic);
+        font.setStrikeOut(state.strike);
+        fmt.setFont(font);
+        fmt.setFontStrikeOut(state.strike);
         cursor.insertText(decodeHtmlEntities(raw), fmt);
     }
 
@@ -2184,7 +2547,58 @@ private:
                 }
             }
 
-            // 3. Obsidian highlight ==text==
+            // 3. Inline code `code` (or ``code``)
+            if (text[i] == QLatin1Char('`')) {
+                int tickCount = 1;
+                while (i + tickCount < len && text[i + tickCount] == QLatin1Char('`')) {
+                    ++tickCount;
+                }
+                QString fence(tickCount, QLatin1Char('`'));
+                int j = text.indexOf(fence, i + tickCount);
+                if (j > i + tickCount) {
+                    flushPlain();
+                    InlineMdState next = state;
+                    next.isCode = true;
+                    emitMarkdownChunk(cursor, text.mid(i + tickCount, j - (i + tickCount)), next);
+                    i = j + tickCount;
+                    continue;
+                }
+            }
+
+            // 3B. Markdown link [label](url)
+            if (text[i] == QLatin1Char('[')) {
+                int closeBracket = text.indexOf(QLatin1Char(']'), i + 1);
+                if (closeBracket > i + 1 && closeBracket + 1 < len && text[closeBracket + 1] == QLatin1Char('(')) {
+                    int closeParen = text.indexOf(QLatin1Char(')'), closeBracket + 2);
+                    if (closeParen > closeBracket + 2) {
+                        QString url = text.mid(closeBracket + 2, closeParen - (closeBracket + 2)).trimmed();
+                        if (!url.isEmpty() && !url.contains(QLatin1Char(' '))) {
+                            flushPlain();
+                            InlineMdState next = state;
+                            next.anchorHref = url;
+                            parseMarkdownInline(cursor, text.mid(i + 1, closeBracket - (i + 1)), next);
+                            i = closeParen + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            // 3C. Strikethrough ~~text~~
+            if (i + 1 < len && text[i] == QLatin1Char('~') && text[i + 1] == QLatin1Char('~') &&
+                i + 2 < len && !text[i + 2].isSpace()) {
+                int j = text.indexOf(QStringLiteral("~~"), i + 2);
+                if (j > i + 2 && !text[j - 1].isSpace()) {
+                    flushPlain();
+                    InlineMdState next = state;
+                    next.strike = true;
+                    parseMarkdownInline(cursor, text.mid(i + 2, j - (i + 2)), next);
+                    i = j + 2;
+                    continue;
+                }
+            }
+
+            // 3D. Obsidian highlight ==text==
             if (i + 1 < len && text[i] == QLatin1Char('=') && text[i + 1] == QLatin1Char('=') &&
                 i + 2 < len && !text[i + 2].isSpace()) {
                 int j = text.indexOf(QStringLiteral("=="), i + 2);
@@ -2417,6 +2831,11 @@ private:
 
     QTextCharFormat currentTypingCharFormat() const {
         QTextCharFormat fmt;
+        fmt.setProperty(kInlineCodeProperty, false);
+        fmt.setAnchor(false);
+        fmt.setAnchorHref(QString());
+        fmt.setFontUnderline(false);
+        fmt.setFontStrikeOut(false);
         if (highlightMode_) {
             fmt.setBackground(activeColor_);
             fmt.setForeground(contrastTextColor(activeColor_));
@@ -3182,7 +3601,7 @@ public:
             for (const QString &line : content.split('\n')) {
                 QString trimmed = line.trimmed();
                 if (!trimmed.isEmpty() && trimmed != QLatin1String("---")) {
-                    QString cleaned = isMarkdownFile(fullPath) ? stripMarkdownForPreview(trimmed) : trimmed;
+                    QString cleaned = stripMarkdownForPreview(trimmed);
                     if (!cleaned.isEmpty()) {
                         preview = cleaned.left(48);
                         break;
@@ -3910,17 +4329,14 @@ private:
         editor->setFont(editorFont_);
         QFontMetrics fm(editorFont_);
         editor->setTabStopDistance(fm.horizontalAdvance(' ') * 4);
-        if (isMarkdownFile(filePath)) {
+        bool useMarkdown = isMarkdownFile(filePath) || styleSpans.isEmpty();
+        if (useMarkdown) {
             editor->importMarkdown(initialContent);
         } else {
             editor->setPlainText(initialContent);
-            if (!styleSpans.isEmpty()) {
-                editor->importStyleSpans(styleSpans);
-            } else {
-                editor->formatExistingDividers();
-            }
+            editor->importStyleSpans(styleSpans);
         }
-        int initSize = isMarkdownFile(filePath)
+        int initSize = useMarkdown
                            ? editor->activeFontSize()
                            : ((activeFontSize > 0) ? activeFontSize : appConfig_.theme.editorFontSize);
         editor->setFormattingState(activeBold, activeItalic, initSize, highlightMode);
@@ -3933,6 +4349,7 @@ private:
             editor->setActiveTypingColorSlot(0, false);
         }
         editor->setProperty("noteFilePath", filePath);
+        editor->setProperty("noteMarkdownMode", useMarkdown);
         editor->setProperty("noteDirty", writeImmediately);
 
         editor->onLeaderModeChanged = [this](bool active) {
@@ -4202,7 +4619,7 @@ private:
         QSaveFile file(path);
         if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
             QTextStream out(&file);
-            if (isMarkdownFile(path)) {
+            if (isMarkdownFile(path) || ed->property("noteMarkdownMode").toBool()) {
                 out << ed->exportMarkdown();
             } else {
                 out << ed->toPlainText();
@@ -4388,7 +4805,7 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName("mimenotes");
     QApplication::setApplicationDisplayName("Mime Notes");
     QApplication::setDesktopFileName("mimenotes");
-    QApplication::setApplicationVersion("1.2.2");
+    QApplication::setApplicationVersion("1.3.0");
 
     QIcon appIcon = QIcon::fromTheme("mimenotes");
     if (appIcon.isNull()) {

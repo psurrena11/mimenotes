@@ -25,11 +25,13 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
     2. `#FF8FBE` (Pink — `<span style="color:#FF8FBE">` or `<mark>`)
     3. `#F4D76E` (Warm Yellow)
     4. `#AAFFE4` (Mint / Bright Aqua)
-- **WYSIWYG Markdown (`.md`) storage**:
-  - Notes are saved directly as portable `.md` files (with full backwards compatibility for existing `.txt` notes):
-    - **Bold / Italic**: `**bold**`, `*italic*`, `***bold italic***`
+- **WYSIWYG Markdown (`.md` & `.txt`) rendering & live conversion**:
+  - Notes save directly as portable `.md` files, and Markdown written in either `.md` or `.txt` files is automatically rendered on open and **live as you type**:
+    - **Bold / Italic / Strikethrough**: `**bold**`, `*italic*`, `***bold italic***`, `~~strikethrough~~`
+    - **Inline Code & Links**: `` `code` `` (monospace pill) and `[label](url)` (`Ctrl+Click` to open)
     - **Size Up / Down** (or typing `# `, `## `, `### ` at line start): `### ` (`20px`), `## ` (`24px`), `# ` (`28px`), Normal (`16px`), and `<small>` (`12px`)
-    - **Colors & Highlights**: `<span style="color:#HEX">...</span>` and `<mark style="background:#HEX;color:#HEX">...</mark>` (renders cleanly in Obsidian, VS Code, Typora, and browsers)
+    - **Blockquotes & Task Checkboxes**: `> quote` (vertical accent bar) and `- [ ] task` / `- [x] done` (clickable checkboxes)
+    - **Colors & Highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and `==highlight==`
     - **Dividers**: `---`
 - **Home-row leader commands (`jj`), tab commands (`ff`), delete line (`dd`), & quick search (`//`)**:
   - Type `jj` quickly followed by:
