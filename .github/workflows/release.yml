@@ -207,6 +207,43 @@ jobs:
           p.write_text(xml, encoding="utf-8")
           PY
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-qt6.8.3-v1
+          restore-keys: |
+            gradle-android-qt6.8.3-
+
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def rewriteRepos = { repos ->
+              repos.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.startsWith('https://repo.maven.apache.org/maven2') ||
+                          u.startsWith('https://repo1.maven.org/maven2')) {
+                          repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                      }
+                  }
+              }
+          }
+          gradle.settingsEvaluated { settings ->
+              rewriteRepos(settings.pluginManagement.repositories)
+              rewriteRepos(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+              buildscript {
+                  rewriteRepos(repositories)
+              }
+              rewriteRepos(repositories)
+          }
+          EOF
+
       - name: Configure and build Android APK
         run: |
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
