@@ -1,3 +1,4 @@
+#include <QAbstractTextDocumentLayout>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -14,6 +15,7 @@
 #include <QHBoxLayout>
 #include <QHelpEvent>
 #include <QIcon>
+#include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -47,6 +49,7 @@
 #include <QToolTip>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <QWidget>
 
 #include <algorithm>
@@ -136,6 +139,7 @@ struct KeybindingsConfig {
     qint64 searchTimeoutMs = 350;
     QString resetFormatKey = QStringLiteral("h");
     QString highlightModeKey = QStringLiteral("u");
+    QString lineNumbersKey = QStringLiteral("n");
     int fontSizeStep = 4;
 };
 
@@ -158,6 +162,8 @@ struct ClosedNote {
     bool activeBold = false;
     bool activeItalic = false;
     int activeFontSize = 16;
+    bool highlightMode = false;
+    bool showLineNumbers = false;
     int index = -1;
 };
 
@@ -659,6 +665,11 @@ AppConfig loadAppConfig(const QString &explicitConfigPath, const QString &themeO
                     if (!hlKey.isEmpty()) {
                         cfg.keys.highlightModeKey = hlKey;
                     }
+
+                    QString lnKey = kb["line_numbers_key"].toString(cfg.keys.lineNumbersKey);
+                    if (!lnKey.isEmpty()) {
+                        cfg.keys.lineNumbersKey = lnKey;
+                    }
                 }
             }
         }
@@ -734,6 +745,30 @@ public:
         applyThemeStyle();
         applyTypingFormatToCursor();
 
+        lineNumberArea_ = new LineNumberArea(this);
+        lineNumberArea_->hide();
+
+        connect(document(), &QTextDocument::blockCountChanged, this, [this](int) {
+            if (showLineNumbers_) {
+                updateLineNumberAreaWidth();
+            }
+        });
+        connect(document()->documentLayout(), &QAbstractTextDocumentLayout::update, this, [this](const QRectF &) {
+            if (showLineNumbers_ && lineNumberArea_) {
+                lineNumberArea_->update();
+            }
+        });
+        connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this, [this](const QSizeF &) {
+            if (showLineNumbers_) {
+                updateLineNumberAreaWidth();
+            }
+        });
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
+            if (showLineNumbers_ && lineNumberArea_) {
+                lineNumberArea_->update();
+            }
+        });
+
         pendingDeleteLineTimer_ = new QTimer(this);
         pendingDeleteLineTimer_->setSingleShot(true);
         connect(pendingDeleteLineTimer_, &QTimer::timeout, this, [this]() {
@@ -749,6 +784,9 @@ public:
         });
 
         connect(this, &QTextEdit::cursorPositionChanged, this, [this]() {
+            if (showLineNumbers_ && lineNumberArea_) {
+                lineNumberArea_->update();
+            }
             if (suppressCursorSync_) {
                 return;
             }
@@ -779,6 +817,7 @@ public:
     }
 
     std::function<void(bool)> onLeaderModeChanged;
+    std::function<void(bool)> onLineNumbersChanged;
     std::function<void()> onFormattingChanged;
     std::function<void()> onToolbarSyncNeeded;
     std::function<void()> onNewTabTriggered;
@@ -792,7 +831,35 @@ public:
     bool isBoldActive() const { return activeBold_; }
     bool isItalicActive() const { return activeItalic_; }
     bool isHighlightMode() const { return highlightMode_; }
+    bool isLineNumbersVisible() const { return showLineNumbers_; }
     int activeFontSize() const { return activeFontSize_; }
+
+    void setLineNumbersVisible(bool visible, bool notify = false) {
+        if (showLineNumbers_ == visible) {
+            updateLineNumberAreaWidth();
+            return;
+        }
+        showLineNumbers_ = visible;
+        updateLineNumberAreaWidth();
+        viewport()->update();
+        if (notify && onLineNumbersChanged) {
+            onLineNumbersChanged(showLineNumbers_);
+        }
+    }
+
+    void toggleLineNumbers() {
+        setLineNumbersVisible(!showLineNumbers_, true);
+    }
+
+    void forceFullUpdate() {
+        update();
+        if (viewport()) {
+            viewport()->update();
+        }
+        if (lineNumberArea_ && lineNumberArea_->isVisible()) {
+            lineNumberArea_->update();
+        }
+    }
 
     int pixelSizeForTier(int tier) const {
         int clamped = std::clamp(tier, -1, 3);
@@ -875,6 +942,7 @@ public:
         formatExistingDividers();
         applyTypingFormatToCursor();
         suppressCursorSync_ = false;
+        updateLineNumberAreaWidth();
         viewport()->update();
     }
 
@@ -1531,6 +1599,23 @@ public:
     }
 
 protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QTextEdit::resizeEvent(event);
+        updateLineNumberAreaGeometry();
+    }
+
+    void showEvent(QShowEvent *event) override {
+        QTextEdit::showEvent(event);
+        updateLineNumberAreaGeometry();
+    }
+
+    void scrollContentsBy(int dx, int dy) override {
+        QTextEdit::scrollContentsBy(dx, dy);
+        if (showLineNumbers_ && lineNumberArea_) {
+            lineNumberArea_->update();
+        }
+    }
+
     void focusOutEvent(QFocusEvent *event) override {
         if (pendingDeleteLineTimer_) {
             pendingDeleteLineTimer_->stop();
@@ -1769,6 +1854,11 @@ protected:
 
             if (!txt.isEmpty() && txt.compare(keys_.highlightModeKey, Qt::CaseInsensitive) == 0) {
                 toggleHighlightMode();
+                event->accept();
+                return;
+            }
+            if (!txt.isEmpty() && txt.compare(keys_.lineNumbersKey, Qt::CaseInsensitive) == 0) {
+                toggleLineNumbers();
                 event->accept();
                 return;
             }
@@ -2073,6 +2163,9 @@ protected:
         if (!event->text().isEmpty() && noModifiers) {
             tryConvertLiveMarkdown(event->text());
         }
+#ifdef Q_OS_ANDROID
+        forceFullUpdate();
+#endif
     }
 
     void inputMethodEvent(QInputMethodEvent *event) override {
@@ -2110,6 +2203,142 @@ protected:
     }
 
 private:
+    class LineNumberArea : public QWidget {
+    public:
+        explicit LineNumberArea(NoteEditor *editor)
+            : QWidget(editor), editor_(editor) {
+            setCursor(Qt::ArrowCursor);
+        }
+
+        QSize sizeHint() const override {
+            return QSize(editor_->lineNumberAreaWidth(), 0);
+        }
+
+    protected:
+        void paintEvent(QPaintEvent *event) override {
+            editor_->paintLineNumberArea(event);
+        }
+
+        void mousePressEvent(QMouseEvent *event) override {
+            if (event->button() == Qt::LeftButton) {
+                editor_->handleLineNumberClick(event->pos().y());
+                event->accept();
+                return;
+            }
+            QWidget::mousePressEvent(event);
+        }
+
+        void wheelEvent(QWheelEvent *event) override {
+            QCoreApplication::sendEvent(editor_->viewport(), event);
+        }
+
+    private:
+        NoteEditor *editor_;
+    };
+
+    QFont lineNumberFont() const {
+        int numPx = std::clamp(theme_.editorFontSize - 2, 10, 24);
+        return makeFontWithFallback(
+            theme_.editorFontFamily,
+            numPx,
+            QFont::Normal);
+    }
+
+    int lineNumberAreaWidth() const {
+        if (!showLineNumbers_) {
+            return 0;
+        }
+        int maxBlock = std::max(1, document()->blockCount());
+        int digits = 2;
+        while (maxBlock >= 100) {
+            maxBlock /= 10;
+            ++digits;
+        }
+        QFontMetrics fm(lineNumberFont());
+        int digitW = fm.horizontalAdvance(QLatin1Char('9'));
+        constexpr int kRightGap = 12;
+        return digitW * digits + kRightGap;
+    }
+
+    void updateLineNumberAreaWidth() {
+        int leftMargin = lineNumberAreaWidth();
+        if (viewportMargins().left() != leftMargin) {
+            setViewportMargins(leftMargin, 0, 0, 0);
+        }
+        updateLineNumberAreaGeometry();
+    }
+
+    void updateLineNumberAreaGeometry() {
+        if (!lineNumberArea_) {
+            return;
+        }
+        if (!showLineNumbers_) {
+            lineNumberArea_->hide();
+            return;
+        }
+        QRect cr = contentsRect();
+        QRect vp = viewport()->geometry();
+        lineNumberArea_->setGeometry(cr.left(), vp.top(), lineNumberAreaWidth(), vp.height());
+        lineNumberArea_->show();
+        lineNumberArea_->update();
+    }
+
+    void handleLineNumberClick(int y) {
+        setFocus();
+        QTextCursor c = cursorForPosition(QPoint(0, y));
+        c.movePosition(QTextCursor::StartOfBlock);
+        setTextCursor(c);
+    }
+
+    void paintLineNumberArea(QPaintEvent *event) {
+        if (!showLineNumbers_ || !lineNumberArea_) {
+            return;
+        }
+        QPainter p(lineNumberArea_);
+        p.fillRect(event->rect(), theme_.background);
+
+        QFont numFont = lineNumberFont();
+        p.setFont(numFont);
+        QFontMetrics fm(numFont);
+
+        QColor inactiveCol = theme_.inactiveTabColor;
+        inactiveCol.setAlpha(std::min(inactiveCol.alpha(), 110));
+        QColor activeCol = theme_.activeTabColor;
+
+        int areaHeight = lineNumberArea_->height();
+        constexpr int kRightGap = 12;
+        int numRight = std::max(0, lineNumberArea_->width() - kRightGap);
+        int currentBlockNum = textCursor().blockNumber();
+
+        QTextBlock block = cursorForPosition(QPoint(0, 0)).block();
+        if (block.previous().isValid()) {
+            block = block.previous();
+        }
+        if (!block.isValid()) {
+            block = document()->begin();
+        }
+
+        while (block.isValid()) {
+            if (block.isVisible()) {
+                QTextCursor bc(block);
+                QRect r = cursorRect(bc);
+                if (r.top() > areaHeight + fm.height()) {
+                    break;
+                }
+                if (r.bottom() >= -fm.height()) {
+                    int blkNum = block.blockNumber();
+                    p.setPen(blkNum == currentBlockNum ? activeCol : inactiveCol);
+                    int textH = std::max(r.height(), fm.height());
+                    int textY = r.center().y() - textH / 2;
+                    p.drawText(QRect(0, textY, numRight, textH),
+                               Qt::AlignRight | Qt::AlignVCenter,
+                               QString::number(blkNum + 1));
+                }
+            }
+            block = block.next();
+        }
+    }
+
     QString extractTabChordKey(const QString &primary, const QString &alt, const QString &fallback) const {
         QString prefix = keys_.newTabTrigger + QLatin1String("+");
         if (primary.startsWith(prefix, Qt::CaseInsensitive) && primary.size() > prefix.size()) {
@@ -2902,6 +3131,7 @@ private:
     bool activeBold_ = false;
     bool activeItalic_ = false;
     bool highlightMode_ = false;
+    bool showLineNumbers_ = false;
     int activeFontSize_ = 16;
     qint64 lastLeaderTriggerMs_ = 0;
     qint64 lastNewTabTriggerMs_ = 0;
@@ -2913,6 +3143,7 @@ private:
     bool pendingDeleteLineKey_ = false;
     int pendingDeleteLineFmtAction_ = -1;
     QTimer *pendingDeleteLineTimer_ = nullptr;
+    LineNumberArea *lineNumberArea_ = nullptr;
 };
 
 // Bottom-left formatting icon button matching exact Figma SVG icons:
@@ -3984,6 +4215,16 @@ public:
         setupShortcuts();
         loadSession();
         setupConfigWatcher();
+#ifdef Q_OS_ANDROID
+        if (auto *im = QGuiApplication::inputMethod()) {
+            connect(im, &QInputMethod::keyboardRectangleChanged, this, [this]() {
+                update(rect());
+                if (auto *ed = currentEditor()) {
+                    ed->forceFullUpdate();
+                }
+            });
+        }
+#endif
     }
 
 protected:
@@ -4001,6 +4242,22 @@ protected:
     }
 
     bool event(QEvent *e) override {
+#ifdef Q_OS_ANDROID
+        if (e->type() == QEvent::UpdateRequest && isVisible()) {
+            // Work around Qt 6.8 Android QBackingStore high-DPI partial-flush offset bug:
+            // partial dirty rects with non-zero (x, y) get shifted by devicePixelRatio,
+            // clipping the top/left of the editor and skipping lower lines. Expanding
+            // every flush to the full top-level window starting at (0, 0) ensures the
+            // entire surface is flushed cleanly on every keystroke, IME edit, and blink.
+            update(rect());
+            if (auto *ed = currentEditor()) {
+                ed->forceFullUpdate();
+            }
+            if (searchOverlay_ && searchOverlay_->isVisible()) {
+                searchOverlay_->update();
+            }
+        }
+#endif
         if (e->type() == QEvent::WindowDeactivate) {
             saveAllDirty();
             saveSessionState();
@@ -4367,7 +4624,8 @@ private:
                       bool activeBold = false,
                       bool activeItalic = false,
                       int activeFontSize = -1,
-                      bool highlightMode = false) {
+                      bool highlightMode = false,
+                      bool showLineNumbers = false) {
         auto *editor = new NoteEditor(appConfig_.theme, appConfig_.keys, editorStack_);
         editor->setFont(editorFont_);
         QFontMetrics fm(editorFont_);
@@ -4383,6 +4641,7 @@ private:
                            ? editor->activeFontSize()
                            : ((activeFontSize > 0) ? activeFontSize : appConfig_.theme.editorFontSize);
         editor->setFormattingState(activeBold, activeItalic, initSize, highlightMode);
+        editor->setLineNumbersVisible(showLineNumbers, false);
 
         if (activeColorSlot >= 0 && activeColorSlot < 4) {
             editor->setActiveTypingColorSlot(activeColorSlot, false);
@@ -4398,6 +4657,9 @@ private:
         editor->onLeaderModeChanged = [this](bool active) {
             setColorDotsHighlighted(active);
             setFormatIconsHighlighted(active);
+        };
+        editor->onLineNumbersChanged = [this](bool) {
+            saveSessionState();
         };
         editor->onFormattingChanged = [this, editor]() {
             syncFormatButtonsState();
@@ -4479,8 +4741,10 @@ private:
             bool b = fObj["bold"].toBool(false);
             bool itl = fObj["italic"].toBool(false);
             int sz = fObj["size"].toInt(appConfig_.theme.editorFontSize);
+            bool hl = fObj["highlight"].toBool(false);
+            bool ln = fObj["line_numbers"].toBool(false);
 
-            int idx = addTabForFile(targetClean, content, false, -1, spans, slot, activeCol, b, itl, sz);
+            int idx = addTabForFile(targetClean, content, false, -1, spans, slot, activeCol, b, itl, sz, hl, ln);
             setCurrentTabIndex(idx);
             saveSessionState();
         }
@@ -4568,6 +4832,8 @@ private:
             bool b = ed->isBoldActive();
             bool itl = ed->isItalicActive();
             int sz = ed->activeFontSize();
+            bool hl = ed->isHighlightMode();
+            bool ln = ed->isLineNumbersVisible();
 
             if (isMarkdownFile(path)) {
                 savedSpansMap_.remove(fname);
@@ -4580,6 +4846,8 @@ private:
             fObj["bold"] = b;
             fObj["italic"] = itl;
             fObj["size"] = sz;
+            fObj["highlight"] = hl;
+            fObj["line_numbers"] = ln;
             savedActiveFormatsMap_[fname] = fObj;
 
             closedStack_.push(ClosedNote{
@@ -4591,6 +4859,8 @@ private:
                 b,
                 itl,
                 sz,
+                hl,
+                ln,
                 index});
         }
 
@@ -4633,7 +4903,9 @@ private:
                 QColor(item.activeColor),
                 item.activeBold,
                 item.activeItalic,
-                item.activeFontSize);
+                item.activeFontSize,
+                item.highlightMode,
+                item.showLineNumbers);
             setCurrentTabIndex(idx);
             saveSessionState();
             return;
@@ -4708,6 +4980,7 @@ private:
                     fObj["italic"] = ed->isItalicActive();
                     fObj["size"] = ed->activeFontSize();
                     fObj["highlight"] = ed->isHighlightMode();
+                    fObj["line_numbers"] = ed->isLineNumbersVisible();
                     savedActiveFormatsMap_[fname] = fObj;
                 }
             }
@@ -4795,8 +5068,9 @@ private:
             bool itl = fObj["italic"].toBool(false);
             int sz = fObj["size"].toInt(appConfig_.theme.editorFontSize);
             bool hl = fObj["highlight"].toBool(false);
+            bool ln = fObj["line_numbers"].toBool(false);
 
-            int idx = addTabForFile(fullPath, content, false, -1, spans, slot, activeCol, b, itl, sz, hl);
+            int idx = addTabForFile(fullPath, content, false, -1, spans, slot, activeCol, b, itl, sz, hl, ln);
             if (fname == activeFileName) {
                 activeIndex = idx;
             }

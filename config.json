@@ -30,6 +30,7 @@
     "tab_leader_timeout_ms": 350,
     "reset_format_key": "h",
     "highlight_mode_key": "u",
+    "line_numbers_key": "n",
     "color_keys": [
       "j",
       "k",

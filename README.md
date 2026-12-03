@@ -48,6 +48,7 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
     - `;` → Color 4 (`#AAFFE4` Mint)
     - `h` → **Reset** formatting (Normal `16px`, default color, no bold/italic/highlight)
     - `u` → Toggle **Highlighter Mode** (swatches turn into squares; text color automatically switches between `#000000` and `#FFFFFF` based on WCAG contrast ratio)
+    - `n` → Toggle **Line Numbers** (`line_numbers_key`)
   - Type `ff` quickly followed by:
     - `t` → **New Tab** (`new_tab`)
     - `j` → **Previous Tab** (`prev_tab`)
@@ -105,6 +106,7 @@ Example [config.json](config.json):
     "tab_leader_timeout_ms": 350,
     "reset_format_key": "h",
     "highlight_mode_key": "u",
+    "line_numbers_key": "n",
     "color_keys": ["j", "k", "l", ";"],
     "format_keys": ["a", "s", "d", "f"]
   }
