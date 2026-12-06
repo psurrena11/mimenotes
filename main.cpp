@@ -22,6 +22,7 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
@@ -34,6 +35,7 @@
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QShortcutEvent>
 #include <QStack>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -55,7 +57,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <functional>
+#include <iostream>
+#include <string>
+#include <thread>
 
 namespace {
 
@@ -135,8 +142,11 @@ struct KeybindingsConfig {
     qint64 newTabTimeoutMs = 350;
     QString deleteLineTrigger = QStringLiteral("dd");
     qint64 deleteLineTimeoutMs = 350;
-    QString searchTrigger = QStringLiteral("//");
+    QString searchTrigger = QStringLiteral("\\\\");
     qint64 searchTimeoutMs = 350;
+    QString findReplaceTrigger = QStringLiteral("//");
+    qint64 findReplaceTimeoutMs = 350;
+    QString findReplaceAlt = QStringLiteral("Ctrl+F");
     QString resetFormatKey = QStringLiteral("h");
     QString highlightModeKey = QStringLiteral("u");
     QString lineNumbersKey = QStringLiteral("n");
@@ -656,6 +666,14 @@ AppConfig loadAppConfig(const QString &explicitConfigPath, const QString &themeO
                     int srchTimeout = kb["search_timeout_ms"].toInt(static_cast<int>(cfg.keys.searchTimeoutMs));
                     cfg.keys.searchTimeoutMs = std::clamp<qint64>(srchTimeout, 80, 2000);
 
+                    QString frTrig = kb["find_replace_trigger"].toString(cfg.keys.findReplaceTrigger);
+                    if (frTrig.size() == 2) {
+                        cfg.keys.findReplaceTrigger = frTrig;
+                    }
+                    int frTimeout = kb["find_replace_timeout_ms"].toInt(static_cast<int>(cfg.keys.findReplaceTimeoutMs));
+                    cfg.keys.findReplaceTimeoutMs = std::clamp<qint64>(frTimeout, 80, 2000);
+                    cfg.keys.findReplaceAlt = kb["find_replace_alt"].toString(cfg.keys.findReplaceAlt);
+
                     QString rstKey = kb["reset_format_key"].toString(cfg.keys.resetFormatKey);
                     if (!rstKey.isEmpty()) {
                         cfg.keys.resetFormatKey = rstKey;
@@ -825,6 +843,7 @@ public:
     std::function<void()> onNextTabTriggered;
     std::function<void()> onRenameTabTriggered;
     std::function<void()> onSearchTriggered;
+    std::function<void()> onFindReplaceTriggered;
 
     QColor activeTypingColor() const { return activeColor_; }
     int activeTypingColorIndex() const { return activeColorIndex_; }
@@ -849,6 +868,242 @@ public:
 
     void toggleLineNumbers() {
         setLineNumbersVisible(!showLineNumbers_, true);
+    }
+
+    QList<QPair<int, int>> findAllMatches(const QString &needle) const {
+        QList<QPair<int, int>> matches;
+        if (needle.isEmpty()) {
+            return matches;
+        }
+
+        // Tokenize needle into literal segments and unescaped '*' wildcards (supports '\*' for literal '*')
+        struct Token {
+            bool isWildcard = false;
+            QString literal;
+        };
+        QList<Token> tokens;
+        bool hasWildcard = false;
+        bool hasLiteral = false;
+        bool hasUpper = false;
+
+        for (int i = 0; i < needle.size(); ++i) {
+            QChar ch = needle.at(i);
+            if (ch == QLatin1Char('\\') && i + 1 < needle.size() && needle.at(i + 1) == QLatin1Char('*')) {
+                QChar lit = QLatin1Char('*');
+                if (tokens.isEmpty() || tokens.back().isWildcard) {
+                    tokens.append(Token{false, QString(lit)});
+                } else {
+                    tokens.back().literal.append(lit);
+                }
+                hasLiteral = true;
+                ++i;
+                continue;
+            }
+            if (ch == QLatin1Char('*')) {
+                hasWildcard = true;
+                if (tokens.isEmpty() || !tokens.back().isWildcard) {
+                    tokens.append(Token{true, {}});
+                }
+                continue;
+            }
+            if (ch.isUpper()) {
+                hasUpper = true;
+            }
+            if (tokens.isEmpty() || tokens.back().isWildcard) {
+                tokens.append(Token{false, QString(ch)});
+            } else {
+                tokens.back().literal.append(ch);
+            }
+            hasLiteral = true;
+        }
+
+        if (!hasLiteral) {
+            return matches;
+        }
+
+        if (!hasWildcard) {
+            const QString &lit = tokens.first().literal;
+            Qt::CaseSensitivity cs = hasUpper ? Qt::CaseSensitive : Qt::CaseInsensitive;
+            QTextBlock blk = document()->begin();
+            while (blk.isValid()) {
+                if (!isDividerBlock(blk)) {
+                    QString txt = blk.text();
+                    int from = 0;
+                    while (from <= txt.size() - lit.size()) {
+                        int idx = txt.indexOf(lit, from, cs);
+                        if (idx < 0) break;
+                        matches.append({blk.position() + idx, lit.size()});
+                        from = idx + lit.size();
+                    }
+                }
+                blk = blk.next();
+            }
+            return matches;
+        }
+
+        QString pattern;
+        for (int i = 0; i < tokens.size(); ++i) {
+            if (!tokens[i].isWildcard) {
+                pattern.append(QRegularExpression::escape(tokens[i].literal));
+            } else if (i == 0) {
+                bool nextIsSpace = (i + 1 < tokens.size() && !tokens[i + 1].literal.isEmpty() &&
+                                    tokens[i + 1].literal.at(0).isSpace());
+                pattern.append(nextIsSpace ? QStringLiteral(".*?") : QStringLiteral("\\w*"));
+            } else if (i == tokens.size() - 1) {
+                bool prevIsSpace = (i > 0 && !tokens[i - 1].literal.isEmpty() &&
+                                    tokens[i - 1].literal.back().isSpace());
+                pattern.append(prevIsSpace ? QStringLiteral(".*") : QStringLiteral("\\w*"));
+            } else {
+                pattern.append(QStringLiteral(".*?"));
+            }
+        }
+
+        QRegularExpression::PatternOptions opts = QRegularExpression::NoPatternOption;
+        if (!hasUpper) {
+            opts |= QRegularExpression::CaseInsensitiveOption;
+        }
+        QRegularExpression re(pattern, opts);
+        if (!re.isValid()) {
+            return matches;
+        }
+
+        QTextBlock blk = document()->begin();
+        while (blk.isValid()) {
+            if (!isDividerBlock(blk)) {
+                QString txt = blk.text();
+                auto it = re.globalMatch(txt);
+                while (it.hasNext()) {
+                    QRegularExpressionMatch m = it.next();
+                    if (m.capturedLength() > 0) {
+                        matches.append({blk.position() + m.capturedStart(), m.capturedLength()});
+                    }
+                }
+            }
+            blk = blk.next();
+        }
+        return matches;
+    }
+
+    int updateSearchHighlights(const QString &needle, int activeIdx = 0) {
+        QList<QPair<int, int>> matches = findAllMatches(needle);
+        QList<QTextEdit::ExtraSelection> selections;
+        if (matches.isEmpty()) {
+            setExtraSelections(selections);
+            return 0;
+        }
+
+        int count = matches.size();
+        int clampedIdx = ((activeIdx % count) + count) % count;
+
+        QColor passiveBg = theme_.activeToolColor;
+        passiveBg.setAlpha(theme_.background.lightness() < 128 ? 72 : 90);
+        QColor activeBg = theme_.activeToolColor;
+        QColor activeFg = contrastTextColor(activeBg);
+
+        selections.reserve(count);
+        for (int i = 0; i < count; ++i) {
+            QTextEdit::ExtraSelection sel;
+            QTextCursor c(document());
+            c.setPosition(matches[i].first);
+            c.setPosition(matches[i].first + matches[i].second, QTextCursor::KeepAnchor);
+            sel.cursor = c;
+            if (i == clampedIdx) {
+                sel.format.setBackground(activeBg);
+                sel.format.setForeground(activeFg);
+            } else {
+                sel.format.setBackground(passiveBg);
+            }
+            selections.append(sel);
+        }
+        setExtraSelections(selections);
+
+        // Scroll active match into view cleanly without stealing focus
+        QTextCursor viewCur(document());
+        viewCur.setPosition(matches[clampedIdx].first);
+        viewCur.setPosition(matches[clampedIdx].first + matches[clampedIdx].second, QTextCursor::KeepAnchor);
+        QRect matchRect = cursorRect(viewCur);
+        if (matchRect.top() < 0 || matchRect.bottom() > viewport()->height()) {
+            QTextCursor prevCur = textCursor();
+            suppressCursorSync_ = true;
+            setTextCursor(viewCur);
+            ensureCursorVisible();
+            setTextCursor(prevCur);
+            suppressCursorSync_ = false;
+        }
+        return count;
+    }
+
+    void focusSearchMatch(const QString &needle, int activeIdx) {
+        QList<QPair<int, int>> matches = findAllMatches(needle);
+        if (matches.isEmpty()) return;
+        int count = matches.size();
+        int clampedIdx = ((activeIdx % count) + count) % count;
+        QTextCursor c(document());
+        c.setPosition(matches[clampedIdx].first);
+        c.setPosition(matches[clampedIdx].first + matches[clampedIdx].second, QTextCursor::KeepAnchor);
+        setTextCursor(c);
+        ensureCursorVisible();
+    }
+
+    void clearSearchHighlights() {
+        setExtraSelections({});
+    }
+
+    int replaceAllOccurrences(const QString &needle, const QString &replacement) {
+        QList<QPair<int, int>> matches = findAllMatches(needle);
+        if (matches.isEmpty()) {
+            clearSearchHighlights();
+            return 0;
+        }
+
+        suppressCursorSync_ = true;
+        QTextCursor c(document());
+        c.beginEditBlock();
+        for (int i = matches.size() - 1; i >= 0; --i) {
+            int pos = matches[i].first;
+            int len = matches[i].second;
+            c.setPosition(pos);
+            c.setPosition(pos + 1, QTextCursor::KeepAnchor);
+            QTextCharFormat preservedFmt = c.charFormat();
+            c.setPosition(pos);
+            c.setPosition(pos + len, QTextCursor::KeepAnchor);
+            c.insertText(replacement, preservedFmt);
+        }
+        c.endEditBlock();
+        suppressCursorSync_ = false;
+
+        clearSearchHighlights();
+        if (onFormattingChanged) {
+            onFormattingChanged();
+        }
+        return matches.size();
+    }
+
+    bool toggleTaskByMatch(const QString &needle, int targetIndex = 0) {
+        int matched = 0;
+        QTextBlock blk = document()->begin();
+        while (blk.isValid()) {
+            int taskState = blk.blockFormat().intProperty(kTaskStateProperty);
+            if ((taskState == 1 || taskState == 2) &&
+                (needle.isEmpty() || blk.text().contains(needle, Qt::CaseInsensitive))) {
+                if (matched == targetIndex) {
+                    QTextCursor bc(blk);
+                    QRect r = cursorRect(bc);
+                    QPointF pt(8.0, static_cast<qreal>(r.center().y()));
+                    QPointF globalPt = viewport()->mapToGlobal(pt.toPoint());
+                    QMouseEvent press(QEvent::MouseButtonPress, pt, globalPt,
+                                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                    QMouseEvent release(QEvent::MouseButtonRelease, pt, globalPt,
+                                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                    mousePressEvent(&press);
+                    mouseReleaseEvent(&release);
+                    return true;
+                }
+                ++matched;
+            }
+            blk = blk.next();
+        }
+        return false;
     }
 
     void forceFullUpdate() {
@@ -910,25 +1165,36 @@ public:
                     cursor.setPosition(frag.position());
                     cursor.setPosition(frag.position() + frag.length(), QTextCursor::KeepAnchor);
                     QTextCharFormat fmt;
-                    if (curFmt.background().style() != Qt::NoBrush &&
-                        curFmt.background().color().isValid() &&
-                        curFmt.background().color().alpha() > 0) {
-                        QColor bgCol = curFmt.background().color();
-                        int bgSlot = matchColorSlot(bgCol, oldPalette);
-                        QColor mappedBg = (bgSlot >= 0) ? theme_.textColors[bgSlot] : bgCol;
-                        fmt.setBackground(mappedBg);
-                        fmt.setForeground(contrastTextColor(mappedBg));
+                    if (curFmt.boolProperty(kInlineCodeProperty)) {
+                        fmt.setBackground(inlineCodeBackground());
+                        fmt.setForeground(theme_.textColors[0]);
+                        fmt.setProperty(kInlineCodeProperty, true);
+                        fmt.setFont(makeFontWithFallback(
+                            QStringLiteral("JetBrainsMono Nerd Font"),
+                            std::max(10, px - 1),
+                            b ? QFont::Bold : QFont::Normal,
+                            itl));
                     } else {
-                        QColor fragCol = curFmt.foreground().color();
-                        int slot = matchColorSlot(fragCol, oldPalette);
-                        fmt.setBackground(Qt::NoBrush);
-                        fmt.setForeground(slot >= 0 ? theme_.textColors[slot] : fragCol);
+                        if (curFmt.background().style() != Qt::NoBrush &&
+                            curFmt.background().color().isValid() &&
+                            curFmt.background().color().alpha() > 0) {
+                            QColor bgCol = curFmt.background().color();
+                            int bgSlot = matchColorSlot(bgCol, oldPalette);
+                            QColor mappedBg = (bgSlot >= 0) ? theme_.textColors[bgSlot] : bgCol;
+                            fmt.setBackground(mappedBg);
+                            fmt.setForeground(contrastTextColor(mappedBg));
+                        } else {
+                            QColor fragCol = curFmt.foreground().color();
+                            int slot = matchColorSlot(fragCol, oldPalette);
+                            fmt.setBackground(Qt::NoBrush);
+                            fmt.setForeground(slot >= 0 ? theme_.textColors[slot] : fragCol);
+                        }
+                        fmt.setFont(makeFontWithFallback(
+                            theme_.editorFontFamily,
+                            px,
+                            b ? QFont::Bold : theme_.editorFontWeight,
+                            itl));
                     }
-                    fmt.setFont(makeFontWithFallback(
-                        theme_.editorFontFamily,
-                        px,
-                        b ? QFont::Bold : theme_.editorFontWeight,
-                        itl));
                     cursor.mergeCharFormat(fmt);
                 }
             }
@@ -1628,6 +1894,7 @@ protected:
         lastNewTabTriggerMs_ = 0;
         lastDeleteLineTriggerMs_ = 0;
         lastSearchTriggerMs_ = 0;
+        lastFindReplaceTriggerMs_ = 0;
         QTextEdit::focusOutEvent(event);
     }
 
@@ -1959,7 +2226,7 @@ protected:
         //     delete-line is now triggered via leader chord "jj" + "dd" (handled in section 1/1B above).
         lastDeleteLineTriggerMs_ = 0;
 
-        // 2D. Detect quick 2-character search_trigger chord (default "//") -> opens searchable notes overlay
+        // 2D. Detect quick 2-character search_trigger chord (default "\\") -> opens searchable notes overlay
         const QString &srchTrig = keys_.searchTrigger;
         if (noModifiers && srchTrig.size() == 2 && !event->text().isEmpty()) {
             QString firstChar = srchTrig.left(1);
@@ -1975,6 +2242,7 @@ protected:
                     c.deletePreviousChar();
                     setTextCursor(c);
                     lastSearchTriggerMs_ = 0;
+                    lastFindReplaceTriggerMs_ = 0;
                     lastDeleteLineTriggerMs_ = 0;
                     lastLeaderTriggerMs_ = 0;
                     lastNewTabTriggerMs_ = 0;
@@ -1990,6 +2258,40 @@ protected:
             lastSearchTriggerMs_ = (event->text() == firstChar) ? now : 0;
         } else {
             lastSearchTriggerMs_ = 0;
+        }
+
+        // 2E. Detect quick 2-character find_replace_trigger chord (default "//") -> opens Vim-style find/replace bar
+        const QString &frTrig = keys_.findReplaceTrigger;
+        if (noModifiers && frTrig.size() == 2 && !event->text().isEmpty()) {
+            QString firstChar = frTrig.left(1);
+            QString secondChar = frTrig.mid(1, 1);
+
+            if (event->text() == secondChar &&
+                lastFindReplaceTriggerMs_ > 0 &&
+                (now - lastFindReplaceTriggerMs_) <= keys_.findReplaceTimeoutMs) {
+                QTextCursor c = textCursor();
+                int posInBlk = c.positionInBlock();
+                if (!c.hasSelection() && posInBlk > 0 &&
+                    c.block().text().mid(posInBlk - 1, 1) == firstChar) {
+                    c.deletePreviousChar();
+                    setTextCursor(c);
+                    lastFindReplaceTriggerMs_ = 0;
+                    lastSearchTriggerMs_ = 0;
+                    lastDeleteLineTriggerMs_ = 0;
+                    lastLeaderTriggerMs_ = 0;
+                    lastNewTabTriggerMs_ = 0;
+                    setLeaderMode(false);
+                    tabLeaderMode_ = false;
+                    if (onFindReplaceTriggered) {
+                        onFindReplaceTriggered();
+                    }
+                    event->accept();
+                    return;
+                }
+            }
+            lastFindReplaceTriggerMs_ = (event->text() == firstChar) ? now : 0;
+        } else {
+            lastFindReplaceTriggerMs_ = 0;
         }
 
         QTextCursor cursor = textCursor();
@@ -3137,6 +3439,7 @@ private:
     qint64 lastNewTabTriggerMs_ = 0;
     qint64 lastDeleteLineTriggerMs_ = 0;
     qint64 lastSearchTriggerMs_ = 0;
+    qint64 lastFindReplaceTriggerMs_ = 0;
     bool leaderMode_ = false;
     bool tabLeaderMode_ = false;
     bool suppressCursorSync_ = false;
@@ -3462,6 +3765,10 @@ public:
         inlineEditor_->show();
         inlineEditor_->raise();
         inlineEditor_->setFocus();
+    }
+
+    QLineEdit *activeInlineEditor() const {
+        return (inlineEditor_ && inlineEditor_->isVisible()) ? inlineEditor_ : nullptr;
     }
 
 protected:
@@ -3806,6 +4113,10 @@ public:
     std::function<void(const QString &)> onFileSelected;
     std::function<void()> onDismissed;
 
+    QLineEdit *activeSearchInput() const {
+        return isVisible() ? searchInput_ : nullptr;
+    }
+
     void applyTheme(const ThemeConfig &theme) {
         theme_ = theme;
         QFont inputFont = makeFontWithFallback(theme_.headerFontFamily, 14, QFont::Normal);
@@ -4014,6 +4325,261 @@ private:
     QList<NoteEntry> entries_;
 };
 
+// Minimalist Vim-style Find & Replace floating command bar triggered via "//" (or Ctrl+F):
+//   /term           -> live-highlights all occurrences of term (Enter / Down / Up navigates)
+//   /needle/replace -> live-highlights all occurrences of needle; Enter replaces all atomically
+class FindReplaceBar : public QWidget {
+public:
+    struct ParsedQuery {
+        QString needle;
+        QString replacement;
+        bool hasReplace = false;
+    };
+
+    explicit FindReplaceBar(const ThemeConfig &theme, QWidget *parent = nullptr)
+        : QWidget(parent), theme_(theme) {
+        hide();
+        setObjectName("findReplaceBar");
+
+        auto *layout = new QHBoxLayout(this);
+        layout->setContentsMargins(12, 6, 12, 6);
+        layout->setSpacing(6);
+
+        promptLabel_ = new QLabel(QStringLiteral("/"), this);
+        promptLabel_->setObjectName("findPrompt");
+
+        input_ = new QLineEdit(this);
+        input_->setPlaceholderText(QStringLiteral("find (* wildcard)  or  needle/replace"));
+        input_->setFrame(false);
+#ifdef Q_OS_ANDROID
+        input_->setInputMethodHints(Qt::ImhNoPredictiveText);
+#endif
+        input_->installEventFilter(this);
+
+        statusLabel_ = new QLabel(this);
+        statusLabel_->setObjectName("findStatus");
+
+        layout->addWidget(promptLabel_);
+        layout->addWidget(input_, 1);
+        layout->addWidget(statusLabel_);
+
+        connect(input_, &QLineEdit::textChanged, this, [this](const QString &raw) {
+            currentMatchIdx_ = 0;
+            ParsedQuery q = parseQuery(raw);
+            int count = 0;
+            if (onQueryChanged) {
+                count = onQueryChanged(q.needle, currentMatchIdx_);
+            }
+            matchCount_ = count;
+            updateStatusText(q);
+        });
+
+        applyTheme(theme_);
+    }
+
+    std::function<int(const QString &, int)> onQueryChanged;
+    std::function<void(const QString &, int)> onCommitFind;
+    std::function<int(const QString &, const QString &)> onReplaceAll;
+    std::function<void()> onDismissed;
+
+    QLineEdit *activeInput() const {
+        return isVisible() ? input_ : nullptr;
+    }
+
+    static ParsedQuery parseQuery(const QString &raw) {
+        ParsedQuery out;
+        QString current;
+        bool inReplace = false;
+        for (int i = 0; i < raw.size(); ++i) {
+            QChar ch = raw.at(i);
+            if (ch == QLatin1Char('\\') && i + 1 < raw.size() && raw.at(i + 1) == QLatin1Char('/')) {
+                current.append(QLatin1Char('/'));
+                ++i;
+                continue;
+            }
+            if (!inReplace && ch == QLatin1Char('/')) {
+                out.needle = current;
+                current.clear();
+                inReplace = true;
+                out.hasReplace = true;
+                continue;
+            }
+            current.append(ch);
+        }
+        if (inReplace) {
+            out.replacement = current;
+        } else {
+            out.needle = current;
+        }
+        return out;
+    }
+
+    void applyTheme(const ThemeConfig &theme) {
+        theme_ = theme;
+        QFont monoFont = makeFontWithFallback(QStringLiteral("JetBrainsMono Nerd Font"), 13, QFont::Medium);
+        QFont promptFont = makeFontWithFallback(QStringLiteral("JetBrainsMono Nerd Font"), 14, QFont::Bold);
+        QFont statusFont = makeFontWithFallback(theme_.headerFontFamily, 11, QFont::Medium);
+
+        promptLabel_->setFont(promptFont);
+        input_->setFont(monoFont);
+        statusLabel_->setFont(statusFont);
+
+        QColor barBg = theme_.background.lightness() < 128
+                           ? theme_.background.lighter(122)
+                           : theme_.background.darker(105);
+        QColor borderCol = theme_.selectionBackground.lighter(130);
+
+        setStyleSheet(QString(R"(
+            QWidget#findReplaceBar {
+                background-color: %1;
+                border: 1px solid %2;
+                border-radius: 8px;
+            }
+            QLabel#findPrompt {
+                color: %3;
+                background: transparent;
+            }
+            QLabel#findStatus {
+                color: %4;
+                background: transparent;
+            }
+            QLineEdit, QLineEdit:focus {
+                background: transparent;
+                color: %5;
+                border: 0px solid transparent;
+                outline: none;
+                selection-background-color: %6;
+            }
+        )")
+                          .arg(barBg.name(QColor::HexRgb),
+                               borderCol.name(QColor::HexRgb),
+                               theme_.activeToolColor.name(QColor::HexRgb),
+                               theme_.inactiveTabColor.name(QColor::HexArgb),
+                               theme_.activeTabColor.name(QColor::HexRgb),
+                               theme_.selectionBackground.name(QColor::HexRgb)));
+    }
+
+    void syncGeometry() {
+        if (!parentWidget()) return;
+        int pw = parentWidget()->width();
+        int ph = parentWidget()->height();
+        int marginX = 20;
+        int barH = 38;
+        int barW = std::max(200, pw - marginX * 2);
+#ifdef Q_OS_ANDROID
+        int bottomOffset = 56;
+#else
+        int bottomOffset = 46;
+#endif
+        setGeometry(marginX, std::max(44, ph - bottomOffset - barH), barW, barH);
+    }
+
+    void openBar() {
+        syncGeometry();
+        currentMatchIdx_ = 0;
+        matchCount_ = 0;
+        input_->clear();
+        statusLabel_->clear();
+        show();
+        raise();
+        input_->setFocus();
+    }
+
+    void dismiss() {
+        if (!isVisible()) return;
+        hide();
+        input_->clear();
+        statusLabel_->clear();
+        matchCount_ = 0;
+        currentMatchIdx_ = 0;
+        if (onDismissed) {
+            onDismissed();
+        }
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (watched == input_ && event->type() == QEvent::KeyPress) {
+            auto *ke = static_cast<QKeyEvent *>(event);
+            int key = ke->key();
+            if (key == Qt::Key_Escape) {
+                dismiss();
+                return true;
+            }
+            if (key == Qt::Key_Down) {
+                stepMatch(1);
+                return true;
+            }
+            if (key == Qt::Key_Up) {
+                stepMatch(-1);
+                return true;
+            }
+            if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+                ParsedQuery q = parseQuery(input_->text());
+                if (q.hasReplace && !q.needle.isEmpty()) {
+                    if (onReplaceAll) {
+                        onReplaceAll(q.needle, q.replacement);
+                    }
+                    hide();
+                    input_->clear();
+                    statusLabel_->clear();
+                    matchCount_ = 0;
+                    currentMatchIdx_ = 0;
+                    if (onDismissed) {
+                        onDismissed();
+                    }
+                } else if (!q.needle.isEmpty() && matchCount_ > 0) {
+                    if (ke->modifiers() & Qt::ShiftModifier) {
+                        stepMatch(-1);
+                    } else {
+                        stepMatch(1);
+                    }
+                }
+                return true;
+            }
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+private:
+    void stepMatch(int delta) {
+        ParsedQuery q = parseQuery(input_->text());
+        if (q.needle.isEmpty() || matchCount_ <= 0) return;
+        currentMatchIdx_ = ((currentMatchIdx_ + delta) % matchCount_ + matchCount_) % matchCount_;
+        if (onQueryChanged) {
+            matchCount_ = onQueryChanged(q.needle, currentMatchIdx_);
+        }
+        updateStatusText(q);
+    }
+
+    void updateStatusText(const ParsedQuery &q) {
+        if (q.needle.isEmpty()) {
+            statusLabel_->clear();
+            return;
+        }
+        if (q.hasReplace) {
+            if (matchCount_ > 0) {
+                statusLabel_->setText(QString("%1 · ↵ replace").arg(matchCount_));
+            } else {
+                statusLabel_->setText(QStringLiteral("0 matches"));
+            }
+        } else {
+            if (matchCount_ > 0) {
+                statusLabel_->setText(QString("%1/%2").arg(currentMatchIdx_ + 1).arg(matchCount_));
+            } else {
+                statusLabel_->setText(QStringLiteral("0/0"));
+            }
+        }
+    }
+
+    ThemeConfig theme_;
+    QLabel *promptLabel_ = nullptr;
+    QLineEdit *input_ = nullptr;
+    QLabel *statusLabel_ = nullptr;
+    int currentMatchIdx_ = 0;
+    int matchCount_ = 0;
+};
+
 class NotepadWindow : public QMainWindow {
 public:
     NotepadWindow(const AppConfig &appConfig,
@@ -4212,6 +4778,31 @@ public:
             }
         };
 
+        findReplaceBar_ = new FindReplaceBar(appConfig_.theme, centralRoot_);
+        findReplaceBar_->onQueryChanged = [this](const QString &needle, int activeIdx) -> int {
+            if (auto *ed = currentEditor()) {
+                return ed->updateSearchHighlights(needle, activeIdx);
+            }
+            return 0;
+        };
+        findReplaceBar_->onReplaceAll = [this](const QString &needle, const QString &replacement) -> int {
+            if (auto *ed = currentEditor()) {
+                int replaced = ed->replaceAllOccurrences(needle, replacement);
+                if (replaced > 0) {
+                    setDirty(ed, true);
+                    autoSaveTimer_->start();
+                }
+                return replaced;
+            }
+            return 0;
+        };
+        findReplaceBar_->onDismissed = [this]() {
+            if (auto *ed = currentEditor()) {
+                ed->clearSearchHighlights();
+                ed->setFocus();
+            }
+        };
+
         setupShortcuts();
         loadSession();
         setupConfigWatcher();
@@ -4227,11 +4818,192 @@ public:
 #endif
     }
 
+    QWidget *controlFocusTarget() const {
+        if (searchOverlay_) {
+            if (auto *inp = searchOverlay_->activeSearchInput()) {
+                return inp;
+            }
+        }
+        if (findReplaceBar_) {
+            if (auto *inp = findReplaceBar_->activeInput()) {
+                return inp;
+            }
+        }
+        if (headerBar_) {
+            if (auto *ren = headerBar_->activeInlineEditor()) {
+                return ren;
+            }
+        }
+        return currentEditor();
+    }
+
+    void setThemeByName(const QString &themeName) {
+        themeOverride_ = themeName.trimmed();
+        reloadConfigAndTheme();
+    }
+
+    static int parseControlKey(const QString &keyName, const QString &text) {
+        if (keyName.compare(QLatin1String("Return"), Qt::CaseInsensitive) == 0) return Qt::Key_Return;
+        if (keyName.compare(QLatin1String("Enter"), Qt::CaseInsensitive) == 0) return Qt::Key_Enter;
+        if (keyName.compare(QLatin1String("Backspace"), Qt::CaseInsensitive) == 0) return Qt::Key_Backspace;
+        if (keyName.compare(QLatin1String("Delete"), Qt::CaseInsensitive) == 0) return Qt::Key_Delete;
+        if (keyName.compare(QLatin1String("Escape"), Qt::CaseInsensitive) == 0) return Qt::Key_Escape;
+        if (keyName.compare(QLatin1String("Tab"), Qt::CaseInsensitive) == 0) return Qt::Key_Tab;
+        if (keyName.compare(QLatin1String("Backtab"), Qt::CaseInsensitive) == 0) return Qt::Key_Backtab;
+        if (keyName.compare(QLatin1String("Space"), Qt::CaseInsensitive) == 0) return Qt::Key_Space;
+        if (keyName.compare(QLatin1String("Up"), Qt::CaseInsensitive) == 0) return Qt::Key_Up;
+        if (keyName.compare(QLatin1String("Down"), Qt::CaseInsensitive) == 0) return Qt::Key_Down;
+        if (keyName.compare(QLatin1String("Left"), Qt::CaseInsensitive) == 0) return Qt::Key_Left;
+        if (keyName.compare(QLatin1String("Right"), Qt::CaseInsensitive) == 0) return Qt::Key_Right;
+        if (keyName.compare(QLatin1String("Home"), Qt::CaseInsensitive) == 0) return Qt::Key_Home;
+        if (keyName.compare(QLatin1String("End"), Qt::CaseInsensitive) == 0) return Qt::Key_End;
+        if (keyName.compare(QLatin1String("PageUp"), Qt::CaseInsensitive) == 0) return Qt::Key_PageUp;
+        if (keyName.compare(QLatin1String("PageDown"), Qt::CaseInsensitive) == 0) return Qt::Key_PageDown;
+        if (keyName.compare(QLatin1String("F2"), Qt::CaseInsensitive) == 0) return Qt::Key_F2;
+        if (keyName.size() == 1) {
+            ushort uc = keyName.at(0).toUpper().unicode();
+            if (uc >= 0x20 && uc <= 0x7E) return static_cast<int>(uc);
+        }
+        if (text.size() == 1) {
+            ushort uc = text.at(0).toUpper().unicode();
+            if (uc >= 0x20 && uc <= 0x7E) return static_cast<int>(uc);
+        }
+        return Qt::Key_unknown;
+    }
+
+    bool handleControlKey(const QJsonObject &obj) {
+        QString keyName = obj.value(QStringLiteral("key")).toString();
+        QString text = obj.value(QStringLiteral("text")).toString();
+        Qt::KeyboardModifiers mods = Qt::NoModifier;
+        const QJsonArray modArr = obj.value(QStringLiteral("modifiers")).toArray();
+        for (const QJsonValue &v : modArr) {
+            QString m = v.toString();
+            if (m.compare(QLatin1String("Ctrl"), Qt::CaseInsensitive) == 0) mods |= Qt::ControlModifier;
+            else if (m.compare(QLatin1String("Shift"), Qt::CaseInsensitive) == 0) mods |= Qt::ShiftModifier;
+            else if (m.compare(QLatin1String("Alt"), Qt::CaseInsensitive) == 0) mods |= Qt::AltModifier;
+            else if (m.compare(QLatin1String("Meta"), Qt::CaseInsensitive) == 0) mods |= Qt::MetaModifier;
+        }
+
+        int qtKey = parseControlKey(keyName, text);
+        if (text.isEmpty() && qtKey == Qt::Key_Space && mods == Qt::NoModifier) {
+            text = QStringLiteral(" ");
+        }
+
+        // Match window-level QShortcuts (e.g. Ctrl+W, Ctrl+Shift+T, Ctrl+0, F2)
+        if ((mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) || qtKey == Qt::Key_F2) {
+            QKeySequence seq(QKeyCombination(mods, static_cast<Qt::Key>(qtKey)));
+            for (QShortcut *sc : shortcuts_) {
+                if (sc && sc->isEnabled() && sc->key() == seq) {
+                    QShortcutEvent se(seq, sc);
+                    QCoreApplication::sendEvent(sc, &se);
+                    return true;
+                }
+            }
+        }
+
+        QWidget *target = controlFocusTarget();
+        if (!target) return false;
+        if (!target->hasFocus()) {
+            target->setFocus(Qt::ActiveWindowFocusReason);
+        }
+
+        QKeyEvent press(QEvent::KeyPress, qtKey, mods, text);
+        QCoreApplication::sendEvent(target, &press);
+        QKeyEvent release(QEvent::KeyRelease, qtKey, mods, text);
+        QCoreApplication::sendEvent(target, &release);
+        return true;
+    }
+
+    QJsonObject handleControlCommand(const QJsonObject &obj, QByteArray &binaryPayload) {
+        QString cmd = obj.value(QStringLiteral("cmd")).toString();
+        QJsonObject resp;
+        resp[QStringLiteral("ok")] = true;
+
+        if (cmd == QLatin1String("ping")) {
+            resp[QStringLiteral("w")] = width();
+            resp[QStringLiteral("h")] = height();
+            resp[QStringLiteral("theme")] = appConfig_.theme.name;
+            resp[QStringLiteral("tabs")] = tabCount();
+            return resp;
+        }
+        if (cmd == QLatin1String("key")) {
+            resp[QStringLiteral("ok")] = handleControlKey(obj);
+            return resp;
+        }
+        if (cmd == QLatin1String("set_theme")) {
+            setThemeByName(obj.value(QStringLiteral("name")).toString());
+            resp[QStringLiteral("theme")] = appConfig_.theme.name;
+            return resp;
+        }
+        if (cmd == QLatin1String("click_task")) {
+            bool toggled = false;
+            if (auto *ed = currentEditor()) {
+                toggled = ed->toggleTaskByMatch(
+                    obj.value(QStringLiteral("text")).toString(),
+                    obj.value(QStringLiteral("index")).toInt(0));
+            }
+            resp[QStringLiteral("ok")] = toggled;
+            return resp;
+        }
+        if (cmd == QLatin1String("click_color")) {
+            int idx = obj.value(QStringLiteral("index")).toInt(0);
+            if (idx >= 0 && idx < 4) {
+                applyColorSlotToCurrentEditor(idx);
+            } else {
+                resp[QStringLiteral("ok")] = false;
+            }
+            return resp;
+        }
+        if (cmd == QLatin1String("click_format")) {
+            int idx = obj.value(QStringLiteral("index")).toInt(0);
+            if (idx >= 0 && idx < 4 && formatButtons_[idx] && formatButtons_[idx]->onClicked) {
+                formatButtons_[idx]->onClicked();
+            } else {
+                resp[QStringLiteral("ok")] = false;
+            }
+            return resp;
+        }
+        if (cmd == QLatin1String("scroll_top")) {
+            if (auto *ed = currentEditor()) {
+                if (auto *sb = ed->verticalScrollBar()) {
+                    sb->setValue(sb->minimum());
+                }
+            }
+            return resp;
+        }
+        if (cmd == QLatin1String("grab")) {
+            QPixmap pm = grab();
+            QImage img = pm.toImage().convertToFormat(QImage::Format_RGBA8888);
+            const int rowBytes = img.width() * 4;
+            binaryPayload.resize(rowBytes * img.height());
+            for (int y = 0; y < img.height(); ++y) {
+                std::memcpy(binaryPayload.data() + static_cast<size_t>(y) * rowBytes,
+                            img.constScanLine(y),
+                            static_cast<size_t>(rowBytes));
+            }
+            resp[QStringLiteral("w")] = img.width();
+            resp[QStringLiteral("h")] = img.height();
+            resp[QStringLiteral("bytes")] = binaryPayload.size();
+            return resp;
+        }
+        if (cmd == QLatin1String("quit")) {
+            QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+            return resp;
+        }
+
+        resp[QStringLiteral("ok")] = false;
+        resp[QStringLiteral("error")] = QStringLiteral("unknown command: ") + cmd;
+        return resp;
+    }
+
 protected:
     void resizeEvent(QResizeEvent *event) override {
         QMainWindow::resizeEvent(event);
         if (searchOverlay_) {
             searchOverlay_->syncGeometry();
+        }
+        if (findReplaceBar_) {
+            findReplaceBar_->syncGeometry();
         }
     }
 
@@ -4299,6 +5071,9 @@ private:
         }
         if (searchOverlay_) {
             searchOverlay_->applyTheme(appConfig_.theme);
+        }
+        if (findReplaceBar_) {
+            findReplaceBar_->applyTheme(appConfig_.theme);
         }
         for (int i = 0; i < 4; ++i) {
             if (colorButtons_[i]) {
@@ -4492,6 +5267,9 @@ private:
                 ed->resetHeadingTier();
             }
         });
+        bind(kb.findReplaceAlt, [this]() {
+            openFindReplaceBar();
+        });
     }
 
     int tabCount() const {
@@ -4505,6 +5283,9 @@ private:
     void setCurrentTabIndex(int index) {
         if (index < 0 || index >= tabCount()) {
             return;
+        }
+        if (findReplaceBar_ && findReplaceBar_->isVisible()) {
+            findReplaceBar_->dismiss();
         }
         saveAllDirty();
         setColorDotsHighlighted(false);
@@ -4697,6 +5478,11 @@ private:
                 openSearchOverlay();
             });
         };
+        editor->onFindReplaceTriggered = [this]() {
+            QTimer::singleShot(0, this, [this]() {
+                openFindReplaceBar();
+            });
+        };
 
         int idx = (insertAt >= 0 && insertAt <= tabCount())
                       ? editorStack_->insertWidget(insertAt, editor)
@@ -4717,9 +5503,21 @@ private:
     }
 
     void openSearchOverlay() {
+        if (findReplaceBar_ && findReplaceBar_->isVisible()) {
+            findReplaceBar_->dismiss();
+        }
         saveAllDirty();
         if (searchOverlay_) {
             searchOverlay_->openForDirectory(notesDir_);
+        }
+    }
+
+    void openFindReplaceBar() {
+        if (searchOverlay_ && searchOverlay_->isVisible()) {
+            searchOverlay_->dismiss();
+        }
+        if (findReplaceBar_) {
+            findReplaceBar_->openBar();
         }
     }
 
@@ -5097,6 +5895,7 @@ private:
     HeaderTabBar *headerBar_ = nullptr;
     QStackedWidget *editorStack_ = nullptr;
     QuickSearchOverlay *searchOverlay_ = nullptr;
+    FindReplaceBar *findReplaceBar_ = nullptr;
     std::array<FormatIconButton *, 4> formatButtons_ = {nullptr, nullptr, nullptr, nullptr};
     FormatIconButton *mobileHighlightBtn_ = nullptr;
     FormatIconButton *mobileSearchBtn_ = nullptr;
@@ -5171,6 +5970,11 @@ int main(int argc, char *argv[]) {
         "file");
     parser.addOption(screenshotOption);
 
+    QCommandLineOption controlOption(
+        QStringList() << "control",
+        "Read newline-delimited JSON automation commands from stdin (for scripted demos/recording).");
+    parser.addOption(controlOption);
+
     parser.addPositionalArgument("directory", "Optional notes directory path.", "[directory]");
     parser.process(app);
 
@@ -5205,5 +6009,54 @@ int main(int argc, char *argv[]) {
         });
     }
 
-    return app.exec();
+    std::thread controlThread;
+    if (parser.isSet(controlOption)) {
+        window.activateWindow();
+        if (QWidget *target = window.controlFocusTarget()) {
+            target->setFocus(Qt::ActiveWindowFocusReason);
+        }
+        controlThread = std::thread([&window, &app]() {
+            std::string line;
+            while (std::getline(std::cin, line)) {
+                if (line.empty()) continue;
+                QJsonParseError err;
+                QJsonDocument doc = QJsonDocument::fromJson(
+                    QByteArray(line.data(), static_cast<int>(line.size())), &err);
+                QJsonObject resp;
+                QByteArray binaryPayload;
+                if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+                    resp[QStringLiteral("ok")] = false;
+                    resp[QStringLiteral("error")] = QStringLiteral("invalid json");
+                } else {
+                    QJsonObject cmdObj = doc.object();
+                    bool invoked = QMetaObject::invokeMethod(
+                        &window,
+                        [&window, cmdObj, &resp, &binaryPayload]() {
+                            resp = window.handleControlCommand(cmdObj, binaryPayload);
+                        },
+                        Qt::BlockingQueuedConnection);
+                    if (!invoked) {
+                        break;
+                    }
+                }
+                QByteArray header = QJsonDocument(resp).toJson(QJsonDocument::Compact);
+                header.append('\n');
+                std::fwrite(header.constData(), 1, static_cast<size_t>(header.size()), stdout);
+                if (!binaryPayload.isEmpty()) {
+                    std::fwrite(binaryPayload.constData(), 1, static_cast<size_t>(binaryPayload.size()), stdout);
+                }
+                std::fflush(stdout);
+                if (doc.isObject() && doc.object().value(QStringLiteral("cmd")).toString() == QLatin1String("quit")) {
+                    break;
+                }
+            }
+            QMetaObject::invokeMethod(&app, "quit", Qt::QueuedConnection);
+        });
+    }
+
+    int rc = app.exec();
+    if (controlThread.joinable()) {
+        controlThread.detach();
+    }
+    return rc;
 }

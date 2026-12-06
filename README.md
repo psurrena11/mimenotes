@@ -35,7 +35,7 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
     - **Blockquotes & Task Checkboxes**: `> quote` (vertical accent bar) and `- [ ] task` / `- [x] done` (clickable checkboxes)
     - **Colors & Highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and `==highlight==`
     - **Dividers**: `---`
-- **Home-row leader commands (`jj`), tab commands (`ff`), & quick search (`//`)**:
+- **Home-row leader commands (`jj`), tab commands (`ff`), find & replace (`//`), & quick open (`\\`)**:
   - Type `jj` quickly followed by:
     - `a` → Toggle **Bold** (`**text**`)
     - `s` → Toggle *Italic* (`*text*`)
@@ -54,11 +54,14 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
     - `j` → **Previous Tab** (`prev_tab`)
     - `k` → **Next Tab** (`next_tab`)
     - `r` → **Rename Tab** (`rename_tab`)
-  - Type `//` quickly → Open **Quick Search Overlay** to filter and open any `.md` or `.txt` file in your Mimenotes directory (`search_trigger`)
+  - Type `//` quickly (or `Ctrl+F`) → Open **Vim-style Find & Replace** (`find_replace_trigger`, supports `*` wildcards like `note*`, `*ing`, `foo*bar`, and `\*` / `\/` escapes):
+    - `/term` → Live-highlights all matching instances in the current note (`Enter` / `Up` / `Down` to jump between matches)
+    - `/needle/replacement` → Live-highlights all matches and presses `Enter` to replace every occurrence in place (preserving formatting, single undo step)
+  - Type `\\` quickly → Open **Quick Search Overlay** to filter and open any `.md` or `.txt` file in your Mimenotes directory (`search_trigger`)
 - **16px default editor font**: Clean `16px` body text (`Ctrl+0` resets the current line back to Normal `16px`).
 - **Auto-divider (`---`)**: Typing `---` automatically breaks to a new line, renders a full-width horizontal divider across the note, and moves the cursor to a new line below it (saved as `---` in `.md`). Pressing `Backspace` right after a divider removes the divider in a single keystroke.
 - **Hot-reloading `config.json` & `themes/`**: Editing and saving `config.json` or the active theme JSON file in `themes/` live-updates the running window immediately.
-- **Timestamped files, non-destructive tab close, & auto-save**: Each new note is saved as `YYYY-MM-DD_HHMMSS_<Title>.md` inside `Documents/Mimenotes/` (or a custom path in `config.json` / `--dir <path>`). The timestamp prefix is hidden in the tab bar so tabs stay clean while your folder stays chronologically sorted. Closing a tab never deletes files from disk—reopen any note anytime via `//` or `Ctrl+Shift+T`. Saves automatically 300ms after typing stops and immediately on tab switch, rename, close, focus loss, or exit.
+- **Timestamped files, non-destructive tab close, & auto-save**: Each new note is saved as `YYYY-MM-DD_HHMMSS_<Title>.md` inside `Documents/Mimenotes/` (or a custom path in `config.json` / `--dir <path>`). The timestamp prefix is hidden in the tab bar so tabs stay clean while your folder stays chronologically sorted. Closing a tab never deletes files from disk—reopen any note anytime via `\\` or `Ctrl+Shift+T`. Saves automatically 300ms after typing stops and immediately on tab switch, rename, close, focus loss, or exit.
 
 ## Configuration (`config.json`)
 
@@ -98,8 +101,11 @@ Example [config.json](config.json):
     "divider_trigger": "---",
     "delete_line_trigger": "dd",
     "delete_line_timeout_ms": 350,
-    "search_trigger": "//",
+    "search_trigger": "\\\\",
     "search_timeout_ms": 350,
+    "find_replace_trigger": "//",
+    "find_replace_timeout_ms": 350,
+    "find_replace_alt": "Ctrl+F",
     "leader_trigger": "jj",
     "leader_timeout_ms": 350,
     "tab_leader_trigger": "ff",
