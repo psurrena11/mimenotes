@@ -35,7 +35,6 @@
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QShortcut>
-#include <QShortcutEvent>
 #include <QStack>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -4889,13 +4888,14 @@ public:
             text = QStringLiteral(" ");
         }
 
-        // Match window-level QShortcuts (e.g. Ctrl+W, Ctrl+Shift+T, Ctrl+0, F2)
+        // Match window-level QShortcuts (e.g. Ctrl+W, Ctrl+Shift+T, Ctrl+0, Ctrl+F, F2)
         if ((mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) || qtKey == Qt::Key_F2) {
             QKeySequence seq(QKeyCombination(mods, static_cast<Qt::Key>(qtKey)));
-            for (QShortcut *sc : shortcuts_) {
-                if (sc && sc->isEnabled() && sc->key() == seq) {
-                    QShortcutEvent se(seq, sc);
-                    QCoreApplication::sendEvent(sc, &se);
+            for (const auto &entry : shortcuts_) {
+                if (entry.first && entry.first->isEnabled() && entry.first->key() == seq) {
+                    if (entry.second) {
+                        entry.second();
+                    }
                     return true;
                 }
             }
@@ -5196,7 +5196,9 @@ private:
     }
 
     void setupShortcuts() {
-        qDeleteAll(shortcuts_);
+        for (const auto &entry : shortcuts_) {
+            delete entry.first;
+        }
         shortcuts_.clear();
 
         auto bind = [this](const QString &seqStr, std::function<void()> fn) {
@@ -5208,8 +5210,8 @@ private:
                 return;
             }
             auto *sc = new QShortcut(QKeySequence(trimmed), this);
-            connect(sc, &QShortcut::activated, this, std::move(fn));
-            shortcuts_.append(sc);
+            connect(sc, &QShortcut::activated, this, fn);
+            shortcuts_.append({sc, std::move(fn)});
         };
 
         const KeybindingsConfig &kb = appConfig_.keys;
@@ -5900,7 +5902,7 @@ private:
     FormatIconButton *mobileHighlightBtn_ = nullptr;
     FormatIconButton *mobileSearchBtn_ = nullptr;
     std::array<ColorDotButton *, 4> colorButtons_ = {nullptr, nullptr, nullptr, nullptr};
-    QList<QShortcut *> shortcuts_;
+    QList<QPair<QShortcut *, std::function<void()>>> shortcuts_;
     QFileSystemWatcher *configWatcher_ = nullptr;
     QTimer *autoSaveTimer_ = nullptr;
     QFont editorFont_;
