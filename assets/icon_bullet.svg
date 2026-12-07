@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="13" height="12" viewBox="0 0 13 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="icon_bullet">
+<circle cx="1.5" cy="2" r="1.35" fill="white"/>
+<rect x="4.5" y="1.2" width="8.5" height="1.6" rx="0.8" fill="white"/>
+<circle cx="1.5" cy="6" r="1.35" fill="white"/>
+<rect x="4.5" y="5.2" width="8.5" height="1.6" rx="0.8" fill="white"/>
+<circle cx="1.5" cy="10" r="1.35" fill="white"/>
+<rect x="4.5" y="9.2" width="8.5" height="1.6" rx="0.8" fill="white"/>
+</g>
+</svg>

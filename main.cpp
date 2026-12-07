@@ -817,9 +817,9 @@ public:
             if (activeFontSize_ != blkPx) {
                 activeFontSize_ = blkPx;
                 applyTypingFormatToCursor();
-                if (onToolbarSyncNeeded) {
-                    onToolbarSyncNeeded();
-                }
+            }
+            if (onToolbarSyncNeeded) {
+                onToolbarSyncNeeded();
             }
         });
     }
@@ -828,6 +828,7 @@ public:
     static constexpr int kBlockquoteProperty = QTextFormat::UserProperty + 2;
     static constexpr int kTaskStateProperty  = QTextFormat::UserProperty + 3; // 0=none, 1=unchecked, 2=checked
     static constexpr int kInlineCodeProperty = QTextFormat::UserProperty + 4;
+    static constexpr int kBulletProperty     = QTextFormat::UserProperty + 5;
 
     QColor inlineCodeBackground() const {
         return theme_.background.lightness() < 128
@@ -852,7 +853,119 @@ public:
     bool isItalicActive() const { return activeItalic_; }
     bool isHighlightMode() const { return highlightMode_; }
     bool isLineNumbersVisible() const { return showLineNumbers_; }
+    bool isBulletActive() const {
+        QTextBlock blk = textCursor().block();
+        return blk.isValid() && !isDividerBlock(blk) && blk.blockFormat().boolProperty(kBulletProperty);
+    }
+    bool isCheckboxActive() const {
+        QTextBlock blk = textCursor().block();
+        return blk.isValid() && !isDividerBlock(blk) && blk.blockFormat().intProperty(kTaskStateProperty) > 0;
+    }
     int activeFontSize() const { return activeFontSize_; }
+
+    void toggleBulletList() {
+        QTextCursor cursor = textCursor();
+        int startPos = cursor.hasSelection() ? cursor.selectionStart() : cursor.position();
+        int endPos = cursor.hasSelection() ? cursor.selectionEnd() : cursor.position();
+        QTextBlock firstBlk = document()->findBlock(startPos);
+        QTextBlock lastBlk = document()->findBlock(endPos);
+        if (!firstBlk.isValid()) return;
+
+        bool allBullets = true;
+        bool anyValid = false;
+        for (QTextBlock b = firstBlk; b.isValid(); b = b.next()) {
+            if (!isDividerBlock(b)) {
+                anyValid = true;
+                if (!b.blockFormat().boolProperty(kBulletProperty)) {
+                    allBullets = false;
+                }
+            }
+            if (b == lastBlk) break;
+        }
+        if (!anyValid) return;
+
+        bool enable = !allBullets;
+        suppressCursorSync_ = true;
+        cursor.beginEditBlock();
+        for (QTextBlock b = firstBlk; b.isValid(); b = b.next()) {
+            if (!isDividerBlock(b)) {
+                QTextCursor bc(b);
+                QTextBlockFormat bfmt = b.blockFormat();
+                bfmt.setProperty(kBulletProperty, enable);
+                if (enable) {
+                    bfmt.setProperty(kTaskStateProperty, 0);
+                    bfmt.setProperty(kBlockquoteProperty, false);
+                    bfmt.setLeftMargin(18);
+                } else {
+                    bfmt.setLeftMargin(0);
+                }
+                bc.setBlockFormat(bfmt);
+            }
+            if (b == lastBlk) break;
+        }
+        cursor.endEditBlock();
+        suppressCursorSync_ = false;
+        viewport()->update();
+        if (onToolbarSyncNeeded) {
+            onToolbarSyncNeeded();
+        }
+        if (onFormattingChanged) {
+            onFormattingChanged();
+        }
+    }
+
+    void toggleCheckboxList() {
+        QTextCursor cursor = textCursor();
+        int startPos = cursor.hasSelection() ? cursor.selectionStart() : cursor.position();
+        int endPos = cursor.hasSelection() ? cursor.selectionEnd() : cursor.position();
+        QTextBlock firstBlk = document()->findBlock(startPos);
+        QTextBlock lastBlk = document()->findBlock(endPos);
+        if (!firstBlk.isValid()) return;
+
+        bool allTasks = true;
+        bool anyValid = false;
+        for (QTextBlock b = firstBlk; b.isValid(); b = b.next()) {
+            if (!isDividerBlock(b)) {
+                anyValid = true;
+                if (b.blockFormat().intProperty(kTaskStateProperty) <= 0) {
+                    allTasks = false;
+                }
+            }
+            if (b == lastBlk) break;
+        }
+        if (!anyValid) return;
+
+        bool enable = !allTasks;
+        suppressCursorSync_ = true;
+        cursor.beginEditBlock();
+        for (QTextBlock b = firstBlk; b.isValid(); b = b.next()) {
+            if (!isDividerBlock(b)) {
+                QTextCursor bc(b);
+                QTextBlockFormat bfmt = b.blockFormat();
+                if (enable) {
+                    int prevState = bfmt.intProperty(kTaskStateProperty);
+                    bfmt.setProperty(kTaskStateProperty, prevState > 0 ? prevState : 1);
+                    bfmt.setProperty(kBulletProperty, false);
+                    bfmt.setProperty(kBlockquoteProperty, false);
+                    bfmt.setLeftMargin(22);
+                } else {
+                    bfmt.setProperty(kTaskStateProperty, 0);
+                    bfmt.setLeftMargin(0);
+                }
+                bc.setBlockFormat(bfmt);
+            }
+            if (b == lastBlk) break;
+        }
+        cursor.endEditBlock();
+        suppressCursorSync_ = false;
+        viewport()->update();
+        if (onToolbarSyncNeeded) {
+            onToolbarSyncNeeded();
+        }
+        if (onFormattingChanged) {
+            onFormattingChanged();
+        }
+    }
 
     void setLineNumbersVisible(bool visible, bool notify = false) {
         if (showLineNumbers_ == visible) {
@@ -1660,6 +1773,7 @@ public:
             QTextBlockFormat bfmt = block.blockFormat();
             int tier = blockSizeTier(block);
             bool isQuote = bfmt.boolProperty(kBlockquoteProperty);
+            bool isBullet = bfmt.boolProperty(kBulletProperty);
             int taskState = bfmt.intProperty(kTaskStateProperty);
 
             QList<MdRun> runs;
@@ -1735,6 +1849,8 @@ public:
                 lines.append(QStringLiteral("- [ ] ") + lineMd);
             } else if (taskState == 2) {
                 lines.append(QStringLiteral("- [x] ") + lineMd);
+            } else if (isBullet) {
+                lines.append(QStringLiteral("- ") + lineMd);
             } else if (isQuote) {
                 lines.append(QStringLiteral("> ") + lineMd);
             } else if (tier == 3) {
@@ -1767,6 +1883,7 @@ public:
         static const QRegularExpression kHrRe(QStringLiteral("^\\s*(?:(?:-\\s*){3,}|(?:\\*\\s*){3,}|(?:_\\s*){3,})\\s*$"));
         static const QRegularExpression kHeadingRe(QStringLiteral("^(#{1,6})\\s+(.*)$"));
         static const QRegularExpression kTaskRe(QStringLiteral("^\\s*[-*]\\s+\\[([ xX])\\]\\s*(.*)$"));
+        static const QRegularExpression kBulletRe(QStringLiteral("^\\s*[-*]\\s+(.*)$"));
         static const QRegularExpression kQuoteRe(QStringLiteral("^>\\s?(.*)$"));
 
         QTextCursor cursor(document());
@@ -1783,6 +1900,7 @@ public:
                 bfmt.setHeadingLevel(0);
                 bfmt.setProperty(kSmallBlockProperty, false);
                 bfmt.setProperty(kBlockquoteProperty, false);
+                bfmt.setProperty(kBulletProperty, false);
                 bfmt.setProperty(kTaskStateProperty, 0);
                 bfmt.setLeftMargin(0);
                 cursor.setBlockFormat(bfmt);
@@ -1800,15 +1918,20 @@ public:
 
             int tier = 0;
             bool isQuote = false;
+            bool isBullet = false;
             int taskState = 0;
 
             QRegularExpressionMatch tm = kTaskRe.match(line);
+            QRegularExpressionMatch bm = kBulletRe.match(line);
             QRegularExpressionMatch qm = kQuoteRe.match(line);
             QRegularExpressionMatch hm = kHeadingRe.match(line);
 
             if (tm.hasMatch()) {
                 taskState = (tm.captured(1).compare(QLatin1String("x"), Qt::CaseInsensitive) == 0) ? 2 : 1;
                 line = tm.captured(2);
+            } else if (bm.hasMatch()) {
+                isBullet = true;
+                line = bm.captured(1);
             } else if (qm.hasMatch()) {
                 isQuote = true;
                 line = qm.captured(1);
@@ -1834,8 +1957,9 @@ public:
             bfmt.setHeadingLevel(tier == 3 ? 1 : (tier == 2 ? 2 : (tier == 1 ? 3 : 0)));
             bfmt.setProperty(kSmallBlockProperty, tier == -1);
             bfmt.setProperty(kBlockquoteProperty, isQuote);
+            bfmt.setProperty(kBulletProperty, isBullet);
             bfmt.setProperty(kTaskStateProperty, taskState);
-            bfmt.setLeftMargin(taskState > 0 ? 22 : (isQuote ? 14 : 0));
+            bfmt.setLeftMargin(taskState > 0 ? 22 : (isBullet ? 18 : (isQuote ? 14 : 0)));
             cursor.setBlockFormat(bfmt);
 
             int px = pixelSizeForTier(tier);
@@ -1932,6 +2056,13 @@ protected:
                             p.setPen(Qt::NoPen);
                             p.setBrush(barCol);
                             p.drawRoundedRect(QRectF(2.0, topY, 2.5, std::max(8, botY - topY)), 1.25, 1.25);
+                        }
+                        if (bfmt.boolProperty(kBulletProperty)) {
+                            QColor dotCol = theme_.activeTabColor;
+                            dotCol.setAlpha(205);
+                            p.setPen(Qt::NoPen);
+                            p.setBrush(dotCol);
+                            p.drawEllipse(QPointF(7.5, r.center().y()), 2.6, 2.6);
                         }
                         int taskState = bfmt.intProperty(kTaskStateProperty);
                         if (taskState == 1 || taskState == 2) {
@@ -2337,12 +2468,14 @@ protected:
                 if (cursor.atBlockStart() &&
                     (blockSizeTier(cursor.block()) != 0 ||
                      cursor.block().blockFormat().boolProperty(kBlockquoteProperty) ||
+                     cursor.block().blockFormat().boolProperty(kBulletProperty) ||
                      cursor.block().blockFormat().intProperty(kTaskStateProperty) > 0)) {
                     suppressCursorSync_ = true;
                     QTextCursor editCursor(cursor.block());
                     editCursor.beginEditBlock();
                     QTextBlockFormat bfmt = cursor.block().blockFormat();
                     bfmt.setProperty(kBlockquoteProperty, false);
+                    bfmt.setProperty(kBulletProperty, false);
                     bfmt.setProperty(kTaskStateProperty, 0);
                     bfmt.setLeftMargin(0);
                     editCursor.setBlockFormat(bfmt);
@@ -2352,6 +2485,9 @@ protected:
                     applyTypingFormatToCursor();
                     suppressCursorSync_ = false;
                     viewport()->update();
+                    if (onToolbarSyncNeeded) {
+                        onToolbarSyncNeeded();
+                    }
                     if (onFormattingChanged) {
                         onFormattingChanged();
                     }
@@ -2409,21 +2545,23 @@ protected:
             }
         }
 
-        // 4B. Smart Enter on headings, blockquotes, and task checkboxes
+        // 4B. Smart Enter on headings, blockquotes, bullet lists, and task checkboxes
         if (!cursor.hasSelection() &&
             !isDividerBlock(cursor.block()) &&
             (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
             noModifiers) {
             QTextBlockFormat curBfmt = cursor.block().blockFormat();
             bool isQuote = curBfmt.boolProperty(kBlockquoteProperty);
+            bool isBullet = curBfmt.boolProperty(kBulletProperty);
             int taskState = curBfmt.intProperty(kTaskStateProperty);
             bool blockEmpty = cursor.block().text().trimmed().isEmpty();
 
-            if ((isQuote || taskState > 0) && blockEmpty) {
-                // Pressing Enter on an empty task/blockquote exits back to a normal paragraph
+            if ((isQuote || isBullet || taskState > 0) && blockEmpty) {
+                // Pressing Enter on an empty task/bullet/blockquote exits back to a normal paragraph
                 suppressCursorSync_ = true;
                 cursor.beginEditBlock();
                 curBfmt.setProperty(kBlockquoteProperty, false);
+                curBfmt.setProperty(kBulletProperty, false);
                 curBfmt.setProperty(kTaskStateProperty, 0);
                 curBfmt.setLeftMargin(0);
                 cursor.setBlockFormat(curBfmt);
@@ -2432,22 +2570,26 @@ protected:
                 applyTypingFormatToCursor();
                 suppressCursorSync_ = false;
                 viewport()->update();
+                if (onToolbarSyncNeeded) {
+                    onToolbarSyncNeeded();
+                }
                 if (onFormattingChanged) {
                     onFormattingChanged();
                 }
                 event->accept();
                 return;
             }
-            if (taskState > 0 && cursor.atBlockEnd()) {
-                // Pressing Enter at end of a non-empty task creates a new unchecked task
+            if ((taskState > 0 || isBullet) && cursor.atBlockEnd()) {
+                // Pressing Enter at end of a non-empty task or bullet creates the next item
                 suppressCursorSync_ = true;
                 cursor.beginEditBlock();
                 QTextBlockFormat nextBfmt;
                 nextBfmt.setHeadingLevel(0);
                 nextBfmt.setProperty(kSmallBlockProperty, false);
                 nextBfmt.setProperty(kBlockquoteProperty, false);
-                nextBfmt.setProperty(kTaskStateProperty, 1);
-                nextBfmt.setLeftMargin(22);
+                nextBfmt.setProperty(kBulletProperty, isBullet && taskState <= 0);
+                nextBfmt.setProperty(kTaskStateProperty, taskState > 0 ? 1 : 0);
+                nextBfmt.setLeftMargin(taskState > 0 ? 22 : 18);
                 QTextCharFormat nextCfmt = currentTypingCharFormat();
                 cursor.insertBlock(nextBfmt, nextCfmt);
                 cursor.setCharFormat(nextCfmt);
@@ -2466,6 +2608,7 @@ protected:
                 normalBfmt.setHeadingLevel(0);
                 normalBfmt.setProperty(kSmallBlockProperty, false);
                 normalBfmt.setProperty(kBlockquoteProperty, false);
+                normalBfmt.setProperty(kBulletProperty, false);
                 normalBfmt.setProperty(kTaskStateProperty, 0);
                 normalBfmt.setLeftMargin(0);
                 activeFontSize_ = pixelSizeForTier(0);
@@ -2793,20 +2936,25 @@ private:
             return;
         }
 
-        // 2. Block-level triggers on space: "# ", "## ", "### ", "> ", "- [ ] ", "- [x] ", "[] "
+        // 2. Block-level triggers on space: "# ", "## ", "### ", "> ", "- ", "* ", "- [ ] ", "[ ] ", "- [x] ", "[] "
         if (insertedText.endsWith(QLatin1Char(' '))) {
             int targetTier = 0;
             bool makeQuote = false;
+            bool makeBullet = false;
             int makeTask = 0;
 
             if (prefix == QLatin1String("# ")) targetTier = 3;
             else if (prefix == QLatin1String("## ")) targetTier = 2;
             else if (prefix == QLatin1String("### ")) targetTier = 1;
             else if (prefix == QLatin1String("> ")) makeQuote = true;
-            else if (prefix == QLatin1String("- [ ] ") || prefix == QLatin1String("* [ ] ") || prefix == QLatin1String("[] ")) makeTask = 1;
-            else if (prefix == QLatin1String("- [x] ") || prefix == QLatin1String("- [X] ") || prefix == QLatin1String("* [x] ") || prefix == QLatin1String("* [X] ")) makeTask = 2;
+            else if (prefix == QLatin1String("- ") || prefix == QLatin1String("* ")) makeBullet = true;
+            else if (prefix == QLatin1String("- [ ] ") || prefix == QLatin1String("* [ ] ") ||
+                     prefix == QLatin1String("[ ] ") || prefix == QLatin1String("[] ")) makeTask = 1;
+            else if (prefix == QLatin1String("- [x] ") || prefix == QLatin1String("- [X] ") ||
+                     prefix == QLatin1String("* [x] ") || prefix == QLatin1String("* [X] ") ||
+                     prefix == QLatin1String("[x] ") || prefix == QLatin1String("[X] ")) makeTask = 2;
 
-            if (targetTier > 0 || makeQuote || makeTask > 0) {
+            if (targetTier > 0 || makeQuote || makeBullet || makeTask > 0) {
                 suppressCursorSync_ = true;
                 after.beginEditBlock();
                 after.movePosition(QTextCursor::StartOfBlock);
@@ -2818,8 +2966,9 @@ private:
                 } else {
                     QTextBlockFormat bfmt = after.block().blockFormat();
                     bfmt.setProperty(kBlockquoteProperty, makeQuote);
+                    bfmt.setProperty(kBulletProperty, makeBullet);
                     bfmt.setProperty(kTaskStateProperty, makeTask);
-                    bfmt.setLeftMargin(makeTask > 0 ? 22 : 14);
+                    bfmt.setLeftMargin(makeTask > 0 ? 22 : (makeBullet ? 18 : 14));
                     after.setBlockFormat(bfmt);
                 }
                 after.endEditBlock();
@@ -2827,6 +2976,9 @@ private:
                 applyTypingFormatToCursor();
                 suppressCursorSync_ = false;
                 viewport()->update();
+                if (onToolbarSyncNeeded) {
+                    onToolbarSyncNeeded();
+                }
                 if (onFormattingChanged) {
                     onFormattingChanged();
                 }
@@ -3494,6 +3646,8 @@ public:
     enum class IconType {
         Bold,
         Italic,
+        BulletList,
+        CheckboxList,
         ArrowUp,
         ArrowDown,
         Highlight,
@@ -3508,6 +3662,12 @@ public:
         } else if (type_ == IconType::Italic) {
             glyphSize_ = QSize(12, 12);
             svgPath_ = resolveAssetSvgPath(QStringLiteral("icon_italic.svg"));
+        } else if (type_ == IconType::BulletList) {
+            glyphSize_ = QSize(13, 12);
+            svgPath_ = resolveAssetSvgPath(QStringLiteral("icon_bullet.svg"));
+        } else if (type_ == IconType::CheckboxList) {
+            glyphSize_ = QSize(12, 12);
+            svgPath_ = resolveAssetSvgPath(QStringLiteral("icon_checkbox.svg"));
         } else if (type_ == IconType::ArrowUp) {
             glyphSize_ = QSize(9, 12);
             svgPath_ = resolveAssetSvgPath(QStringLiteral("icon_up.svg"));
@@ -4711,20 +4871,20 @@ public:
             }
         };
 
-        formatButtons_[2] = new FormatIconButton(FormatIconButton::IconType::ArrowUp, appConfig_.theme, formatRow);
-        formatButtons_[2]->setToolTip("Heading size up — ### / ## / # (jj + d)");
+        formatButtons_[2] = new FormatIconButton(FormatIconButton::IconType::BulletList, appConfig_.theme, formatRow);
+        formatButtons_[2]->setToolTip("Bullet List (- )");
         formatButtons_[2]->onClicked = [this]() {
             if (auto *ed = currentEditor()) {
-                ed->adjustTypingFontSize(appConfig_.keys.fontSizeStep);
+                ed->toggleBulletList();
                 ed->setFocus();
             }
         };
 
-        formatButtons_[3] = new FormatIconButton(FormatIconButton::IconType::ArrowDown, appConfig_.theme, formatRow);
-        formatButtons_[3]->setToolTip("Heading size down (jj + f)");
+        formatButtons_[3] = new FormatIconButton(FormatIconButton::IconType::CheckboxList, appConfig_.theme, formatRow);
+        formatButtons_[3]->setToolTip("Checkbox List (- [ ])");
         formatButtons_[3]->onClicked = [this]() {
             if (auto *ed = currentEditor()) {
-                ed->adjustTypingFontSize(-appConfig_.keys.fontSizeStep);
+                ed->toggleCheckboxList();
                 ed->setFocus();
             }
         };
@@ -5132,8 +5292,6 @@ private:
 
     void syncFormatButtonsState() {
         NoteEditor *ed = currentEditor();
-        int defaultSz = appConfig_.theme.editorFontSize;
-        int curSz = ed ? ed->activeFontSize() : defaultSz;
         if (formatButtons_[0]) {
             formatButtons_[0]->setActive(ed && ed->isBoldActive());
         }
@@ -5141,10 +5299,10 @@ private:
             formatButtons_[1]->setActive(ed && ed->isItalicActive());
         }
         if (formatButtons_[2]) {
-            formatButtons_[2]->setActive(ed && curSz > defaultSz);
+            formatButtons_[2]->setActive(ed && ed->isBulletActive());
         }
         if (formatButtons_[3]) {
-            formatButtons_[3]->setActive(ed && curSz < defaultSz);
+            formatButtons_[3]->setActive(ed && ed->isCheckboxActive());
         }
         bool hl = ed && ed->isHighlightMode();
         if (mobileHighlightBtn_) {

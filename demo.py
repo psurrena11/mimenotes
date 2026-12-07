@@ -983,19 +983,19 @@ def run_demo_script(app: MimeNotesController) -> None:
 
     app.hud(["jj", "k"], "Text Color 2", duration=1.0)
     app.chord("jjk", settle=0.1)
-    app.type_text("Design", cps=22)
+    app.type_text("Ideas", cps=22)
     app.chord("jjj", settle=0.05)
     app.type_text(" · ", cps=26)
 
     app.hud(["jj", "l"], "Text Color 3", duration=1.0)
     app.chord("jjl", settle=0.1)
-    app.type_text("Build", cps=22)
+    app.type_text("Tasks", cps=22)
     app.chord("jjj", settle=0.05)
     app.type_text(" · ", cps=26)
 
     app.hud(["jj", ";"], "Text Color 4", duration=1.1)
     app.chord("jj;", settle=0.1)
-    app.type_text("Ship", cps=22)
+    app.type_text("Notes", cps=22)
     app.chord("jjj", settle=0.08)
     app.press(key="Return", after=0.28)
 

@@ -10,7 +10,7 @@ Built as a focused Markdown notepad rather than a heavy code or text editor, Mim
 
 ## Why Mime Notes?
 
-- **Write in Markdown, see it formatted live:** Headings, **bold**, *italic*, ~~strikethrough~~, `` `inline code` ``, links, blockquotes, dividers, and clickable task checkboxes render smoothly as you type.
+- **Write in Markdown, see it formatted live:** Headings, **bold**, *italic*, ~~strikethrough~~, `` `inline code` ``, links, blockquotes, dividers, bullet lists, and clickable task checkboxes render smoothly as you type.
 - **Keep your hands on the keyboard:** Quick home-row shortcuts (`jj` for formatting, colors, highlights, and tabs; `//` for Vim-style find & replace with `*` wildcards; and `\\` to jump to any note).
 - **Rich color & highlighter mode:** Color-code text or flip into Highlighter Mode (`jj + u` or `==highlight==`) with automatic black/white text contrast so highlights stay readable in any theme.
 - **Instant theme switching:** Switch between dark, monospace, and warm paper-light themes (or tweak JSON theme files and watch your notes update live).
@@ -35,10 +35,11 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
 ### Live WYSIWYG Markdown
 Notes save directly as portable `.md` files (and `.txt` files render automatically too):
 - **Inline styles**: `**bold**`, `*italic*`, `***bold italic***`, `~~strikethrough~~`, `` `code` ``, `[label](url)` (`Ctrl+Click` to open)
-- **Headings & sizing**: Type `# `, `## `, `### ` at the start of a line (or use `jj + d` / `jj + f` / bottom toolbar arrows; `Ctrl+0` resets to Normal `16px`)
-- **Blockquotes & tasks**: `> quote` renders with a vertical accent bar; `- [ ] task` / `- [x] done` renders clickable checkboxes
+- **Headings & sizing**: Type `# `, `## `, `### ` at the start of a line (or use `jj + d` / `jj + f`; `Ctrl+0` resets to Normal `16px`)
+- **Lists, checkboxes & blockquotes**: `- item` renders a clean bullet list, `- [ ] task` / `- [x] done` renders clickable checkboxes (both also available via the bottom-left toolbar icons), and `> quote` renders with a vertical accent bar
 - **Dividers**: Typing `---` creates a clean full-width divider (press `Backspace` right after to remove it in one keystroke)
 - **Colors & highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and inline `==highlight==`
+- **Minimal footer toolbar**: Bottom-left **Bold**, **Italic**, **Bullet List**, and **Checkbox List** buttons (highlighting automatically when active) paired with 4 bottom-right color/highlighter swatches
 
 ### Home-Row Commands (`jj`): Formatting, Highlighting & Tabs
 Type `jj` quickly, then press:

@@ -5,6 +5,8 @@
         <file>assets/icon_add.svg</file>
         <file>assets/icon_bold.svg</file>
         <file>assets/icon_italic.svg</file>
+        <file>assets/icon_bullet.svg</file>
+        <file>assets/icon_checkbox.svg</file>
         <file>assets/icon_up.svg</file>
         <file>assets/icon_down.svg</file>
         <file>themes/default.json</file>
