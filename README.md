@@ -35,8 +35,8 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
 ### Live WYSIWYG Markdown
 Notes save directly as portable `.md` files (and `.txt` files render automatically too):
 - **Inline styles**: `**bold**`, `*italic*`, `***bold italic***`, `~~strikethrough~~`, `` `code` ``, `[label](url)` (`Ctrl+Click` to open)
-- **Headings & sizing**: Type `# `, `## `, `### ` at the start of a line (or use `jj + d` / `jj + f`; `Ctrl+0` resets to Normal `16px`)
-- **Lists, checkboxes & blockquotes**: `- item` renders a clean bullet list, `- [ ] task` / `- [x] done` renders clickable checkboxes (both also available via the bottom-left toolbar icons), and `> quote` renders with a vertical accent bar
+- **Headings & sizing**: Type `# `, `## `, `### ` at the start of a line (or use `Ctrl+=` / `Ctrl+-`; `Ctrl+0` resets to Normal `16px`)
+- **Lists, checkboxes & blockquotes**: `- item` (or `jj + d`) renders a clean bullet list, `- [ ] task` / `- [x] done` (or `jj + f`) renders clickable checkboxes (both also available via the bottom-left toolbar icons), and `> quote` renders with a vertical accent bar
 - **Dividers**: Typing `---` creates a clean full-width divider (press `Backspace` right after to remove it in one keystroke)
 - **Colors & highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and inline `==highlight==`
 - **Minimal footer toolbar**: Bottom-left **Bold**, **Italic**, **Bullet List**, and **Checkbox List** buttons (highlighting automatically when active) paired with 4 bottom-right color/highlighter swatches
@@ -45,9 +45,9 @@ Notes save directly as portable `.md` files (and `.txt` files render automatical
 Type `jj` quickly, then press:
 - `a` → Toggle **Bold**
 - `s` → Toggle *Italic*
-- `d` → Heading size up (`Normal` → `###` → `##` → `#`)
+- `d` → Toggle **Bullet List** (`- item`)
 - `dd` → **Delete Current Line** (requires `jj` leader first so normal words like `additional` type uninterrupted)
-- `f` → Heading size down (`#` → `##` → `###` → `Normal` → `<small>`)
+- `f` → Toggle **Checkbox List** (`- [ ] task`)
 - `j`, `k`, `l`, `;` → Switch between the 4 theme color swatches
 - `u` → Toggle **Highlighter Mode** (swatches turn from circles into squares; text automatically switches between `#000000` and `#FFFFFF` for WCAG contrast)
 - `h` → **Reset** formatting (Normal `16px`, default color, no bold/italic/highlight)

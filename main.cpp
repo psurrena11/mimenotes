@@ -133,8 +133,8 @@ struct KeybindingsConfig {
     std::array<QString, 4> formatKeys = {
         QStringLiteral("a"), // Bold
         QStringLiteral("s"), // Italic
-        QStringLiteral("d"), // Font size +2px
-        QStringLiteral("f")  // Font size -2px
+        QStringLiteral("d"), // Bullet list
+        QStringLiteral("f")  // Checkbox list
     };
 
     QString newTabTrigger;
@@ -797,7 +797,7 @@ public:
             pendingDeleteLineKey_ = false;
             setLeaderMode(false);
             if (pendingDeleteLineFmtAction_ == 2) {
-                adjustTypingFontSize(keys_.fontSizeStep);
+                toggleBulletList();
             }
             pendingDeleteLineFmtAction_ = -1;
         });
@@ -809,7 +809,14 @@ public:
             if (suppressCursorSync_) {
                 return;
             }
-            QTextBlock blk = textCursor().block();
+            QTextCursor cur = textCursor();
+            if (cur.hasSelection()) {
+                if (onToolbarSyncNeeded) {
+                    onToolbarSyncNeeded();
+                }
+                return;
+            }
+            QTextBlock blk = cur.block();
             if (!blk.isValid() || isDividerBlock(blk)) {
                 return;
             }
@@ -2142,7 +2149,7 @@ protected:
             return;
         }
 
-        // 1. Disambiguate jj + d (heading size up) vs jj + dd (delete current line)
+        // 1. Disambiguate jj + d (bullet list) vs jj + dd (delete current line)
         if (pendingDeleteLineKey_) {
             if (pendingDeleteLineTimer_) {
                 pendingDeleteLineTimer_->stop();
@@ -2165,9 +2172,9 @@ protected:
                 event->accept();
                 return;
             }
-            // Any other key immediately commits single-d (heading size up) and continues normally
+            // Any other key immediately commits single-d (bullet list) and continues normally
             if (pendingFmt == 2) {
-                adjustTypingFontSize(keys_.fontSizeStep);
+                toggleBulletList();
             }
         }
 
@@ -2211,7 +2218,7 @@ protected:
 
         // 1B. Handle active leader mode (entered via quick leader_trigger chord, default "jj"):
         //     - j, k, l, ; -> Colors 1..4
-        //     - a -> Bold, s -> Italic, d -> Font size +step, dd -> Delete line, f -> Font size -step
+        //     - a -> Bold, s -> Italic, d -> Bullet list, dd -> Delete line, f -> Checkbox list
         //     - h -> Reset, u -> Highlighter mode, n -> Line numbers
         //     - t -> New tab, r -> Rename tab, [ -> Prev tab, ] -> Next tab
         if (leaderMode_) {
@@ -2308,11 +2315,11 @@ protected:
                 event->accept();
                 return;
             } else if (fmtAction == 2) {
-                adjustTypingFontSize(keys_.fontSizeStep);
+                toggleBulletList();
                 event->accept();
                 return;
             } else if (fmtAction == 3) {
-                adjustTypingFontSize(-keys_.fontSizeStep);
+                toggleCheckboxList();
                 event->accept();
                 return;
             }
@@ -3613,6 +3620,9 @@ private:
     }
 
     void applyTypingFormatToCursor() {
+        if (textCursor().hasSelection()) {
+            return;
+        }
         mergeCurrentCharFormat(currentTypingCharFormat());
     }
 
@@ -4872,7 +4882,7 @@ public:
         };
 
         formatButtons_[2] = new FormatIconButton(FormatIconButton::IconType::BulletList, appConfig_.theme, formatRow);
-        formatButtons_[2]->setToolTip("Bullet List (- )");
+        formatButtons_[2]->setToolTip("Bullet List (jj + d)");
         formatButtons_[2]->onClicked = [this]() {
             if (auto *ed = currentEditor()) {
                 ed->toggleBulletList();
@@ -4881,7 +4891,7 @@ public:
         };
 
         formatButtons_[3] = new FormatIconButton(FormatIconButton::IconType::CheckboxList, appConfig_.theme, formatRow);
-        formatButtons_[3]->setToolTip("Checkbox List (- [ ])");
+        formatButtons_[3]->setToolTip("Checkbox List (jj + f)");
         formatButtons_[3]->onClicked = [this]() {
             if (auto *ed = currentEditor()) {
                 ed->toggleCheckboxList();
