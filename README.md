@@ -138,19 +138,6 @@ Example [config.json](config.json):
 }
 ```
 
-## Automated Demo & Recording (`demo.py`)
-
-This repo includes [demo.py](demo.py), a Python script that drives Mime Notes via its built-in `--control` flag to run a live walkthrough or export a polished MP4/GIF video (requires Python 3, Pillow, and `ffmpeg`):
-
-```bash
-# Run live on screen (e.g. to watch or capture with OBS/Spectacle):
-python3 demo.py --delay 3
-
-# Export directly to a high-DPI MP4 or GIF with shortcut overlay & branding:
-python3 demo.py --record demo.mp4
-python3 demo.py --record demo.gif --fps 24
-```
-
 ## External Libraries & Dependencies
 
 Mime Notes is intentionally minimal and has **only one external runtime dependency**:
