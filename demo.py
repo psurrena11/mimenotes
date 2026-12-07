@@ -1053,9 +1053,13 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.press(key="Return", after=0.14)
     app.press(key="Return", after=0.24)
 
-    # Interactive task checkboxes (- [ ])
+    # Interactive task checkboxes (- [ ]) with colored "color" and highlighted "highlight"
     app.hud(["- [ ]"], "Task Checkboxes", duration=2.4)
-    app.type_text("- [ ] Live color & highlight system", cps=25)
+    app.type_text("- [ ] Live ", cps=25)
+    app.chord("jjk", settle=0.05)
+    app.type_text("color", cps=25)
+    app.chord("jjj", settle=0.05)
+    app.type_text(" & ==highlight== system", cps=25)
     app.press(key="Return", after=0.15)
     app.type_text("Fast home-row leader chords", cps=25)
     app.press(key="Return", after=0.15)

@@ -164,13 +164,6 @@ Mime Notes is intentionally minimal and has **only one external runtime dependen
 - **[JetBrainsMono Nerd Font](https://www.nerdfonts.com/)**: Monospace theme and inline code font (`themes/monospace-dark.json`).
 - *(If either font is not installed, Mime Notes falls back gracefully to your system sans-serif / monospace fonts.)*
 
-### Optional Demo Recorder (`demo.py` only)
-Not required to build or run Mime Notes:
-- **Python 3** (standard library for live playback mode)
-- **[Pillow (`PIL`)](https://python-pillow.org/)**: Frame compositing and shortcut HUD overlays (`--record` mode)
-- **[FFmpeg](https://ffmpeg.org/)**: H.264 MP4 and GIF video encoding (`--record` mode)
-- **[librsvg (`rsvg-convert`)](https://gitlab.gnome.org/GNOME/librsvg)** or **[PySide6 (`QtSvg`)](https://doc.qt.io/qtforpython-6/)**: Rasterizing `mimenotes.svg` for the brand header (`--record` mode; also used in CI to generate macOS `.icns` and Android launcher icons)
-
 ## Build & Install
 
 ### 1. Prerequisites
