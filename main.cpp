@@ -6132,7 +6132,7 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName("mimenotes");
     QApplication::setApplicationDisplayName("Mime Notes");
     QApplication::setDesktopFileName("mimenotes");
-    QApplication::setApplicationVersion("1.4.0");
+    QApplication::setApplicationVersion("1.4.1");
 
     QIcon appIcon = QIcon::fromTheme("mimenotes");
     if (appIcon.isNull()) {
