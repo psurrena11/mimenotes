@@ -151,6 +151,26 @@ python3 demo.py --record demo.mp4
 python3 demo.py --record demo.gif --fps 24
 ```
 
+## External Libraries & Dependencies
+
+Mime Notes is intentionally minimal and has **only one external runtime dependency**:
+
+### Application Runtime (`mimenotes`)
+- **[Qt 6](https://www.qt.io/)** (`Qt6::Core`, `Qt6::Gui`, `Qt6::Widgets`, `Qt6::Svg`): Cross-platform native UI, rich-text document rendering, JSON config/theme parsing, file watching, and SVG icon rendering.
+- **C++17 Standard Library**: Used for everything else (Markdown parsing/export, formatting, search/replace, and `--control` automation). There are no third-party Markdown parsers, JSON libraries, web engines, or telemetry SDKs.
+
+### Optional Fonts (Recommended)
+- **[Inter](https://rsms.me/inter/)**: Default UI and notepad font (`themes/default.json`, `themes/paper-light.json`).
+- **[JetBrainsMono Nerd Font](https://www.nerdfonts.com/)**: Monospace theme and inline code font (`themes/monospace-dark.json`).
+- *(If either font is not installed, Mime Notes falls back gracefully to your system sans-serif / monospace fonts.)*
+
+### Optional Demo Recorder (`demo.py` only)
+Not required to build or run Mime Notes:
+- **Python 3** (standard library for live playback mode)
+- **[Pillow (`PIL`)](https://python-pillow.org/)**: Frame compositing and shortcut HUD overlays (`--record` mode)
+- **[FFmpeg](https://ffmpeg.org/)**: H.264 MP4 and GIF video encoding (`--record` mode)
+- **[librsvg (`rsvg-convert`)](https://gitlab.gnome.org/GNOME/librsvg)** or **[PySide6 (`QtSvg`)](https://doc.qt.io/qtforpython-6/)**: Rasterizing `mimenotes.svg` for the brand header (`--record` mode; also used in CI to generate macOS `.icns` and Android launcher icons)
+
 ## Build & Install
 
 ### 1. Prerequisites
