@@ -4,6 +4,10 @@
 
 Mime Notes pairs the speed and keyboard-first flow of Vim with the clean, live-formatted writing experience of Obsidian, without the Electron bloat or steep configuration curve. Built natively in C++17 and Qt6 for **Linux, macOS, and Android**, it uses around **~31 MB of memory** (roughly 8-20x lighter than Electron/web-based note apps), launches instantly, and saves every note automatically as a plain, portable `.md` file you own.
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Mime Notes demo showcasing live Markdown, highlighting, Vim-style find and replace, themes, and local .md storage" width="600" />
+</p>
+
 ## Why Mime Notes?
 
 - **Write in Markdown, see it formatted live:** Headings, **bold**, *italic*, ~~strikethrough~~, `` `inline code` ``, links, blockquotes, dividers, and clickable task checkboxes render smoothly as you type.
