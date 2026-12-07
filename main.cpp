@@ -732,7 +732,7 @@ AppConfig loadAppConfig(const QString &explicitConfigPath, const QString &themeO
     return cfg;
 }
 
-// Plain-text editor supporting:
+// Markdown notepad view supporting:
 // - per-character colors from the 4 theme colors ('jj' + 'j'/'k'/'l'/';' or bottom-right dots)
 // - per-character bold, italic, and +/-2px font size ('ff' + 'a'/'s'/'d'/'f' or bottom-left icons)
 // - automatic horizontal dividers when the user types the divider trigger (default "---")
@@ -5944,7 +5944,7 @@ int main(int argc, char *argv[]) {
     }
 
     QCommandLineParser parser;
-    parser.setApplicationDescription("Mime Notes — Minimalist Markdown tabbed notepad with automatic saving.");
+    parser.setApplicationDescription("Mime Notes: Minimalist Markdown notepad with automatic saving.");
     parser.addHelpOption();
     parser.addVersionOption();
 
