@@ -105,16 +105,16 @@ struct ThemeConfig {
 };
 
 struct KeybindingsConfig {
-    QString newTab = QStringLiteral("ff+t");
+    QString newTab = QStringLiteral("jj+t");
     QString newTabAlt = QStringLiteral("Ctrl+T");
     QString closeTab = QStringLiteral("Ctrl+W");
     QString reopenClosedTab = QStringLiteral("Ctrl+Shift+T");
     QString save = QStringLiteral("Ctrl+S");
-    QString renameTab = QStringLiteral("ff+r");
+    QString renameTab = QStringLiteral("jj+r");
     QString renameTabAlt = QStringLiteral("F2");
-    QString nextTab = QStringLiteral("ff+k");
+    QString nextTab = QStringLiteral("jj+]");
     QString nextTabAlt = QStringLiteral("Ctrl+Tab");
-    QString prevTab = QStringLiteral("ff+j");
+    QString prevTab = QStringLiteral("jj+[");
     QString prevTabAlt = QStringLiteral("Ctrl+Shift+Tab");
     QString zoomIn = QStringLiteral("Ctrl+=");
     QString zoomOut = QStringLiteral("Ctrl+-");
@@ -137,7 +137,7 @@ struct KeybindingsConfig {
         QStringLiteral("f")  // Font size -2px
     };
 
-    QString newTabTrigger = QStringLiteral("ff");
+    QString newTabTrigger;
     qint64 newTabTimeoutMs = 350;
     QString deleteLineTrigger = QStringLiteral("dd");
     qint64 deleteLineTimeoutMs = 350;
@@ -642,10 +642,12 @@ AppConfig loadAppConfig(const QString &explicitConfigPath, const QString &themeO
                         }
                     }
 
-                    QString ntTrig = kb["tab_leader_trigger"].toString(
-                        kb["new_tab_trigger"].toString(cfg.keys.newTabTrigger));
-                    if (ntTrig.size() == 2) {
-                        cfg.keys.newTabTrigger = ntTrig;
+                    if (kb.contains("tab_leader_trigger") || kb.contains("new_tab_trigger")) {
+                        QString ntTrig = kb["tab_leader_trigger"].toString(
+                            kb["new_tab_trigger"].toString());
+                        if (ntTrig.isEmpty() || ntTrig.size() == 2) {
+                            cfg.keys.newTabTrigger = ntTrig;
+                        }
                     }
                     int ntTimeout = kb["tab_leader_timeout_ms"].toInt(
                         kb["new_tab_timeout_ms"].toInt(static_cast<int>(cfg.keys.newTabTimeoutMs)));
@@ -2038,18 +2040,17 @@ protected:
             }
         }
 
-        // 1A. Handle active tab leader mode (entered via quick tab_leader_trigger chord, default "ff"):
-        //     - ff+t -> new_tab, ff+j -> prev_tab, ff+k -> next_tab, ff+r -> rename_tab
+        // 1A. Handle optional separate tab_leader_trigger mode (disabled by default; tabs live under "jj")
         if (tabLeaderMode_) {
             tabLeaderMode_ = false;
             lastNewTabTriggerMs_ = 0;
             lastLeaderTriggerMs_ = 0;
 
             QString txt = event->text();
-            QString newKey = extractTabChordKey(keys_.newTab, keys_.newTabAlt, QStringLiteral("t"));
-            QString prevKey = extractTabChordKey(keys_.prevTab, keys_.prevTabAlt, QStringLiteral("j"));
-            QString nextKey = extractTabChordKey(keys_.nextTab, keys_.nextTabAlt, QStringLiteral("k"));
-            QString renKey = extractTabChordKey(keys_.renameTab, keys_.renameTabAlt, QStringLiteral("r"));
+            QString newKey = extractTabChordKey(keys_.newTabTrigger, keys_.newTab, keys_.newTabAlt, QStringLiteral("t"));
+            QString prevKey = extractTabChordKey(keys_.newTabTrigger, keys_.prevTab, keys_.prevTabAlt, QStringLiteral("["));
+            QString nextKey = extractTabChordKey(keys_.newTabTrigger, keys_.nextTab, keys_.nextTabAlt, QStringLiteral("]"));
+            QString renKey = extractTabChordKey(keys_.newTabTrigger, keys_.renameTab, keys_.renameTabAlt, QStringLiteral("r"));
 
             if (!txt.isEmpty() && txt.compare(newKey, Qt::CaseInsensitive) == 0) {
                 if (onNewTabTriggered) onNewTabTriggered();
@@ -2079,7 +2080,9 @@ protected:
 
         // 1B. Handle active leader mode (entered via quick leader_trigger chord, default "jj"):
         //     - j, k, l, ; -> Colors 1..4
-        //     - a -> Bold, s -> Italic, d -> Font size +step, f -> Font size -step, h -> Reset
+        //     - a -> Bold, s -> Italic, d -> Font size +step, dd -> Delete line, f -> Font size -step
+        //     - h -> Reset, u -> Highlighter mode, n -> Line numbers
+        //     - t -> New tab, r -> Rename tab, [ -> Prev tab, ] -> Next tab
         if (leaderMode_) {
             QString txt = event->text();
             int colorIndex = -1;
@@ -2132,6 +2135,33 @@ protected:
                 resetFormatting();
                 event->accept();
                 return;
+            }
+            if (!txt.isEmpty()) {
+                QString newKey = extractTabChordKey(keys_.leaderTrigger, keys_.newTab, keys_.newTabAlt, QStringLiteral("t"));
+                QString prevKey = extractTabChordKey(keys_.leaderTrigger, keys_.prevTab, keys_.prevTabAlt, QStringLiteral("["));
+                QString nextKey = extractTabChordKey(keys_.leaderTrigger, keys_.nextTab, keys_.nextTabAlt, QStringLiteral("]"));
+                QString renKey = extractTabChordKey(keys_.leaderTrigger, keys_.renameTab, keys_.renameTabAlt, QStringLiteral("r"));
+
+                if (txt.compare(newKey, Qt::CaseInsensitive) == 0) {
+                    if (onNewTabTriggered) onNewTabTriggered();
+                    event->accept();
+                    return;
+                }
+                if (txt.compare(prevKey, Qt::CaseInsensitive) == 0) {
+                    if (onPrevTabTriggered) onPrevTabTriggered();
+                    event->accept();
+                    return;
+                }
+                if (txt.compare(nextKey, Qt::CaseInsensitive) == 0) {
+                    if (onNextTabTriggered) onNextTabTriggered();
+                    event->accept();
+                    return;
+                }
+                if (txt.compare(renKey, Qt::CaseInsensitive) == 0) {
+                    if (onRenameTabTriggered) onRenameTabTriggered();
+                    event->accept();
+                    return;
+                }
             }
             if (colorIndex >= 0) {
                 setActiveTypingColorSlot(colorIndex, true);
@@ -2192,10 +2222,11 @@ protected:
             lastLeaderTriggerMs_ = 0;
         }
 
-        // 2B. Detect quick 2-character tab_leader_trigger chord (default "ff")
-        //     Enters tab leader mode for ff+t (new_tab), ff+j (prev_tab), ff+k (next_tab), ff+r (rename_tab).
+        // 2B. Detect optional separate tab_leader_trigger chord (only when explicitly configured != leaderTrigger)
         const QString &ntTrig = keys_.newTabTrigger;
-        if (noModifiers && ntTrig.size() == 2 && !event->text().isEmpty()) {
+        if (noModifiers && ntTrig.size() == 2 &&
+            ntTrig.compare(keys_.leaderTrigger, Qt::CaseInsensitive) != 0 &&
+            !event->text().isEmpty()) {
             QString firstChar = ntTrig.left(1);
             QString secondChar = ntTrig.mid(1, 1);
 
@@ -2640,13 +2671,15 @@ private:
         }
     }
 
-    QString extractTabChordKey(const QString &primary, const QString &alt, const QString &fallback) const {
-        QString prefix = keys_.newTabTrigger + QLatin1String("+");
-        if (primary.startsWith(prefix, Qt::CaseInsensitive) && primary.size() > prefix.size()) {
-            return primary.mid(prefix.size()).trimmed();
-        }
-        if (alt.startsWith(prefix, Qt::CaseInsensitive) && alt.size() > prefix.size()) {
-            return alt.mid(prefix.size()).trimmed();
+    QString extractTabChordKey(const QString &leader, const QString &primary, const QString &alt, const QString &fallback) const {
+        if (!leader.isEmpty()) {
+            QString prefix = leader + QLatin1String("+");
+            if (primary.startsWith(prefix, Qt::CaseInsensitive) && primary.size() > prefix.size()) {
+                return primary.mid(prefix.size()).trimmed();
+            }
+            if (alt.startsWith(prefix, Qt::CaseInsensitive) && alt.size() > prefix.size()) {
+                return alt.mid(prefix.size()).trimmed();
+            }
         }
         return fallback;
     }
@@ -2741,17 +2774,22 @@ private:
         }
         QTextCursor after = textCursor();
         QTextBlock blk = after.block();
-        if (after.hasSelection() || !blk.isValid() || isDividerBlock(blk)) {
+        if (after.hasSelection() || !blk.isValid()) {
             return;
         }
 
         int posInBlk = after.positionInBlock();
         QString prefix = blk.text().left(posInBlk);
 
-        // 1. Divider trigger (default "---")
+        // 1. Divider trigger (default "---") must run before the isDividerBlock(blk) guard,
+        //    since typing "---" on an empty line immediately matches isDividerBlock(blk).
         const QString &divTrig = keys_.dividerTrigger;
         if (!divTrig.isEmpty() && prefix.endsWith(divTrig)) {
             convertTypedTriggerToDivider(after, divTrig.size());
+            return;
+        }
+
+        if (isDividerBlock(blk)) {
             return;
         }
 
@@ -3381,6 +3419,7 @@ private:
         cursor.setBlockFormat(divBfmt);
 
         QTextCharFormat divFmt;
+        divFmt.setBackground(Qt::NoBrush);
         divFmt.setForeground(Qt::transparent);
         cursor.insertText(QStringLiteral("---"), divFmt);
 
@@ -3930,7 +3969,7 @@ protected:
             auto *he = static_cast<QHelpEvent *>(e);
             QPoint pos = he->pos();
             if (plusHitRect().contains(pos)) {
-                QToolTip::showText(he->globalPos(), QStringLiteral("New Tab (ff + t)"), this, plusHitRect());
+                QToolTip::showText(he->globalPos(), QStringLiteral("New Tab (jj + t)"), this, plusHitRect());
                 return true;
             }
             QList<TabLayout> layouts = computeLayouts();
@@ -5204,9 +5243,11 @@ private:
         auto bind = [this](const QString &seqStr, std::function<void()> fn) {
             QString trimmed = seqStr.trimmed();
             if (trimmed.isEmpty()) return;
-            // Skip leader-chord bindings like "ff+j" / "jj+a" which are handled in NoteEditor
-            if (trimmed.startsWith(appConfig_.keys.newTabTrigger + QLatin1String("+"), Qt::CaseInsensitive) ||
-                trimmed.startsWith(appConfig_.keys.leaderTrigger + QLatin1String("+"), Qt::CaseInsensitive)) {
+            // Skip leader-chord bindings like "jj+t" / "jj+[" which are handled in NoteEditor
+            if ((!appConfig_.keys.newTabTrigger.isEmpty() &&
+                 trimmed.startsWith(appConfig_.keys.newTabTrigger + QLatin1String("+"), Qt::CaseInsensitive)) ||
+                (!appConfig_.keys.leaderTrigger.isEmpty() &&
+                 trimmed.startsWith(appConfig_.keys.leaderTrigger + QLatin1String("+"), Qt::CaseInsensitive))) {
                 return;
             }
             auto *sc = new QShortcut(QKeySequence(trimmed), this);
@@ -5923,7 +5964,7 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName("mimenotes");
     QApplication::setApplicationDisplayName("Mime Notes");
     QApplication::setDesktopFileName("mimenotes");
-    QApplication::setApplicationVersion("1.3.2");
+    QApplication::setApplicationVersion("1.4.0");
 
     QIcon appIcon = QIcon::fromTheme("mimenotes");
     if (appIcon.isNull()) {

@@ -662,6 +662,7 @@ class MimeNotesController:
         self.t_start = 0.0
         self.next_frame_t = 0.0
         self.frames_written = 0
+        self.video_time_accum = 0.0
 
     def start(self) -> None:
         env = os.environ.copy()
@@ -797,38 +798,26 @@ class MimeNotesController:
     def _now(self) -> float:
         return time.monotonic() - self.t_start
 
-    def _pump_frame_if_due(self) -> None:
+    def _emit_one_frame(self) -> None:
         if self.record_path is None or self.compositor is None or self.ffmpeg_proc is None:
-            return
-        now_mono = time.monotonic()
-        if now_mono < self.next_frame_t:
             return
         resp, rgba = self._send({"cmd": "grab"})
         if not resp.get("ok"):
             return
-        # If a frame ran slightly late, duplicate it minimally to keep A/V cadence accurate
         video_t = self.frames_written * self.frame_interval
         rgb = self.compositor.compose(rgba, video_t)
         assert self.ffmpeg_proc.stdin is not None
-        while self.next_frame_t <= now_mono:
-            self.ffmpeg_proc.stdin.write(rgb)
-            self.frames_written += 1
-            self.next_frame_t += self.frame_interval
+        self.ffmpeg_proc.stdin.write(rgb)
+        self.frames_written += 1
 
     def wait(self, seconds: float) -> None:
-        duration = seconds / self.speed
-        target = time.monotonic() + duration
+        duration = max(0.0, seconds / self.speed)
         if self.record_path is None:
-            time.sleep(max(0.0, duration))
+            time.sleep(duration)
             return
-        while True:
-            self._pump_frame_if_due()
-            now = time.monotonic()
-            if now >= target:
-                break
-            sleep_for = min(target - now, max(0.002, self.next_frame_t - now))
-            if sleep_for > 0:
-                time.sleep(sleep_for)
+        self.video_time_accum += duration
+        while self.frames_written * self.frame_interval < self.video_time_accum - 1e-6:
+            self._emit_one_frame()
 
     def section(self, title: str) -> None:
         if self.compositor is not None:
@@ -857,7 +846,7 @@ class MimeNotesController:
         if after > 0:
             self.wait(after)
         else:
-            self._pump_frame_if_due()
+            self._emit_one_frame()
 
     def type_text(self, text: str, cps: float = 19.0) -> None:
         base_delay = 1.0 / cps
@@ -972,56 +961,24 @@ def seed_searchable_notes(notes_dir: Path) -> None:
 
 
 def run_demo_script(app: MimeNotesController) -> None:
-    """Choreographed showcase of Mime Notes features and all 3 built-in styles."""
+    """Choreographed showcase of Mime Notes: color system first, Markdown, themes, //, and local .md files."""
 
-    # ── Scene 1: Live WYSIWYG Markdown (default dark theme) ──────────────────
-    app.section("Live Markdown")
-    app.wait(0.75)
+    # ── Scene 1: Title + Home-Row Colors & Multi-Color Highlighter (jj) FIRST ─
+    app.section("Colors & Highlighter (jj)")
+    app.wait(0.65)
 
-    # Rename initial tab cleanly via ff + r
-    app.hud(["ff", "r"], "Rename Tab", duration=1.8)
-    app.chord("ffr", settle=0.22)
-    app.type_text("Mime Notes", cps=19)
-    app.press(key="Return", after=0.32)
-
-    # Heading (# )
-    app.hud(["#", "Space"], "Live Heading", duration=1.6)
-    app.type_text("# Mime Notes", cps=20)
-    app.press(key="Return", after=0.26)
-
-    # Inline formatting (**bold**, *italic*, `code`, ==highlight==)
-    app.hud(["**bold**", "*italic*", "`code`"], "Live Markdown", duration=2.6)
-    app.type_text("Minimalist **WYSIWYG** *Markdown* & `code`.", cps=24)
+    # Rename initial tab cleanly via jj + r
+    app.hud(["jj", "r"], "Rename Tab", duration=1.7)
+    app.chord("jjr", settle=0.22)
+    app.type_text("Mime Notes", cps=20)
     app.press(key="Return", after=0.3)
 
-    # Auto divider (---)
-    app.hud(["---"], "Auto Divider", duration=1.4)
-    app.type_text("---", cps=14)
-    app.wait(0.4)
-
-    # Blockquote (> )
-    app.hud([">", "Space"], "Blockquote", duration=1.8)
-    app.type_text("> Fast, native Qt6 (~31 MB RAM).", cps=24)
-    app.press(key="Return", after=0.14)
-    app.press(key="Return", after=0.24)
-
-    # Interactive task checkboxes (- [ ])
-    app.hud(["- [ ]"], "Task Checkboxes", duration=2.4)
-    app.type_text("- [ ] Live Markdown & tasks", cps=25)
-    app.press(key="Return", after=0.15)
-    app.type_text("Fast home-row leader chords", cps=25)
-    app.press(key="Return", after=0.15)
-    app.type_text("Instant theme switching", cps=25)
-    app.press(key="Return", after=0.14)
+    # Heading (# )
+    app.hud(["#", "Space"], "Live Heading", duration=1.5)
+    app.type_text("# Mime Notes", cps=21)
     app.press(key="Return", after=0.26)
 
-    # Click the first two checkboxes
-    app.hud(["Click"], "Toggle Tasks", duration=1.4)
-    app.click_task("Live Markdown", after=0.32)
-    app.click_task("Fast home-row", after=0.48)
-
-    # ── Scene 2: Home-Row Colors & Multi-Color Highlighter (jj) ──────────────
-    app.section("Colors & Highlighter (jj)")
+    # Lead immediately with the home-row color system (jj + k / l / ;)
     app.type_text("Palette: ", cps=24)
 
     app.hud(["jj", "k"], "Text Color 2", duration=1.0)
@@ -1074,33 +1031,52 @@ def run_demo_script(app: MimeNotesController) -> None:
 
     # Also showcase live ==highlight== Markdown syntax!
     app.hud(["==text=="], "Live Markdown Highlight", duration=2.0)
-    app.type_text("Or type ==spotlight== inline!", cps=22)
-    app.wait(0.55)
+    app.type_text("Or type ==spotlight== inline!", cps=23)
+    app.press(key="Return", after=0.3)
 
-    # ── Scene 3: Vim-Style Find & Replace (//) ───────────────────────────────
-    app.section("Find & Replace (//)")
-    app.hud(["//"], "Vim-Style Find", duration=2.0)
-    app.chord("//", settle=0.45)
+    # ── Scene 2: Live WYSIWYG Markdown & Tasks ───────────────────────────────
+    app.section("Live Markdown")
 
-    app.hud(["/Fast*"], "Live Wildcard Highlight", duration=2.4)
-    app.type_text("Fast*", cps=12)
-    app.wait(0.85)
-    app.press(key="Return", after=0.75)
+    # Auto divider (---) - now converts cleanly with no leftover dashes
+    app.hud(["---"], "Auto Divider", duration=1.4)
+    app.type_text("---", cps=14)
+    app.wait(0.4)
 
-    app.hud(["/Fast*/Instant"], "Wildcard Find & Replace", duration=2.6)
-    app.type_text("/Instant", cps=13)
-    app.wait(1.0)
-    app.hud(["Enter"], "Replaced 2 Matches", duration=1.5)
-    app.press(key="Return", after=0.9)
+    # Inline formatting (**bold**, *italic*, `code`)
+    app.hud(["**bold**", "*italic*", "`code`"], "Live Markdown", duration=2.5)
+    app.type_text("Minimalist **WYSIWYG** *Markdown* & `code`.", cps=24)
+    app.press(key="Return", after=0.28)
+
+    # Blockquote (> )
+    app.hud([">", "Space"], "Blockquote", duration=1.8)
+    app.type_text("> Fast, native Qt6 (~31 MB RAM).", cps=24)
+    app.press(key="Return", after=0.14)
+    app.press(key="Return", after=0.24)
+
+    # Interactive task checkboxes (- [ ])
+    app.hud(["- [ ]"], "Task Checkboxes", duration=2.4)
+    app.type_text("- [ ] Live color & highlight system", cps=25)
+    app.press(key="Return", after=0.15)
+    app.type_text("Fast home-row leader chords", cps=25)
+    app.press(key="Return", after=0.15)
+    app.type_text("Instant theme switching", cps=25)
+    app.press(key="Return", after=0.14)
+    app.press(key="Return", after=0.24)
+
+    # Click the first two checkboxes
+    app.hud(["Click"], "Toggle Tasks", duration=1.4)
+    app.click_task("Live color", after=0.32)
+    app.click_task("Fast home-row", after=0.48)
+
+    # ── Scene 3: Live Theme Showcase (Watch the Color System Morph Live!) ────
+    app.section("Built-In Themes")
 
     # Toggle Line Numbers (jj + n) before theme showcase
     app.hud(["jj", "n"], "Toggle Line Numbers", duration=1.5)
     app.chord("jjn", settle=0.75)
 
-    # ── Scene 4: Live Theme Showcase (all 3 built-in styles) ─────────────────
-    app.section("Built-In Themes")
     app.hud(["themes/default.json"], "Default Dark · Inter", duration=1.5)
-    app.wait(1.4)
+    app.wait(1.3)
 
     app.hud(["themes/monospace-dark.json"], "Monospace Dark · JetBrainsMono", duration=2.4)
     app.set_theme("monospace-dark", hold=2.4)
@@ -1114,17 +1090,33 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.set_theme("default", hold=0.5)
     app.chord("jjn", settle=0.35)
 
-    # ── Scene 5: Tab Commands (ff), Local .md Storage & Quick Open (\\) ──────
+    # ── Scene 4: Vim-Style Find & Replace (//) with * Wildcard ───────────────
+    app.section("Find & Replace (//)")
+    app.hud(["//"], "Vim-Style Find", duration=1.8)
+    app.chord("//", settle=0.45)
+
+    app.hud(["/Fast*"], "Live Wildcard Highlight", duration=2.4)
+    app.type_text("Fast*", cps=12)
+    app.wait(0.85)
+    app.press(key="Return", after=0.75)
+
+    app.hud(["/Fast*/Instant"], "Wildcard Find & Replace", duration=2.6)
+    app.type_text("/Instant", cps=13)
+    app.wait(1.0)
+    app.hud(["Enter"], "Replaced 2 Matches", duration=1.5)
+    app.press(key="Return", after=0.85)
+
+    # ── Scene 5: Tab Commands (jj), Local .md Storage & Quick Open (\\) ──────
     app.section("Local .md Files & Tabs")
 
     # Write background notes to disk now so Quick Open discovers them cleanly
     seed_searchable_notes(app.notes_dir)
 
-    app.hud(["ff", "t"], "New Tab", duration=1.2)
-    app.chord("fft", settle=0.3)
+    app.hud(["jj", "t"], "New Tab", duration=1.2)
+    app.chord("jjt", settle=0.3)
 
-    app.hud(["ff", "r"], "Rename Tab", duration=1.4)
-    app.chord("ffr", settle=0.2)
+    app.hud(["jj", "r"], "Rename Tab", duration=1.4)
+    app.chord("jjr", settle=0.2)
     app.type_text("Scratchpad", cps=21)
     app.press(key="Return", after=0.26)
 
@@ -1136,8 +1128,8 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.type_text("Zero cloud lock-in. Your notes stay yours.", cps=24)
     app.wait(0.85)
 
-    app.hud(["ff", "j"], "Previous Tab", duration=1.1)
-    app.chord("ffj", settle=0.6)
+    app.hud(["jj", "["], "Previous Tab", duration=1.1)
+    app.chord("jj[", settle=0.6)
 
     # Quick Open Overlay (\\)
     app.hud(["\\\\"], "Quick Open Local Notes", duration=2.5)
@@ -1148,9 +1140,9 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.press(key="Return", after=1.2)
 
     # Switch back to main showcase note for a crisp final frame
-    app.hud(["ff", "j"], "Back to Mime Notes", duration=1.4)
-    app.chord("ffj", settle=0.25)
-    app.chord("ffj", settle=1.6)
+    app.hud(["jj", "["], "Back to Mime Notes", duration=1.4)
+    app.chord("jj[", settle=0.25)
+    app.chord("jj[", settle=1.6)
 
 
 def parse_args() -> argparse.Namespace:

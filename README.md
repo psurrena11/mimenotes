@@ -11,7 +11,7 @@ Built as a focused Markdown notepad rather than a heavy code or text editor, Mim
 ## Why Mime Notes?
 
 - **Write in Markdown, see it formatted live:** Headings, **bold**, *italic*, ~~strikethrough~~, `` `inline code` ``, links, blockquotes, dividers, and clickable task checkboxes render smoothly as you type.
-- **Keep your hands on the keyboard:** Quick home-row shortcuts (`jj` for formatting/colors/highlights, `ff` for tabs, `//` for Vim-style find & replace with `*` wildcards, and `\\` to jump to any note).
+- **Keep your hands on the keyboard:** Quick home-row shortcuts (`jj` for formatting, colors, highlights, and tabs; `//` for Vim-style find & replace with `*` wildcards; and `\\` to jump to any note).
 - **Rich color & highlighter mode:** Color-code text or flip into Highlighter Mode (`jj + u` or `==highlight==`) with automatic black/white text contrast so highlights stay readable in any theme.
 - **Instant theme switching:** Switch between dark, monospace, and warm paper-light themes (or tweak JSON theme files and watch your notes update live).
 - **Local-first & auto-saved:** Every note is stored as a plain, chronologically sorted `.md` file on your machine with automatic saving and non-destructive tab closing.
@@ -40,7 +40,7 @@ Notes save directly as portable `.md` files (and `.txt` files render automatical
 - **Dividers**: Typing `---` creates a clean full-width divider (press `Backspace` right after to remove it in one keystroke)
 - **Colors & highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and inline `==highlight==`
 
-### Home-Row Formatting & Highlighting (`jj`)
+### Home-Row Commands (`jj`): Formatting, Highlighting & Tabs
 Type `jj` quickly, then press:
 - `a` → Toggle **Bold**
 - `s` → Toggle *Italic*
@@ -51,14 +51,13 @@ Type `jj` quickly, then press:
 - `u` → Toggle **Highlighter Mode** (swatches turn from circles into squares; text automatically switches between `#000000` and `#FFFFFF` for WCAG contrast)
 - `h` → **Reset** formatting (Normal `16px`, default color, no bold/italic/highlight)
 - `n` → Toggle **Line Numbers**
+- `t` (or `Ctrl+T`) → **New Tab**
+- `r` (or `F2`) → **Rename Tab**
+- `[` (or `Ctrl+Shift+Tab`) → **Previous Tab**
+- `]` (or `Ctrl+Tab`) → **Next Tab**
 
-### Tabs (`ff`), Find & Replace (`//`), & Quick Open (`\\`)
-- **Tab commands (`ff`)**:
-  - `ff + t` (or `Ctrl+T`) → **New Tab**
-  - `ff + j` (or `Ctrl+Shift+Tab`) → **Previous Tab**
-  - `ff + k` (or `Ctrl+Tab`) → **Next Tab**
-  - `ff + r` (or `F2`) → **Rename Tab**
-  - `Ctrl+W` / `Ctrl+Shift+T` → Close / Reopen closed tab (closing a tab never deletes files from disk)
+### Find & Replace (`//`), Quick Open (`\\`), & Tab Shortcuts
+- **Close / Reopen tabs**: `Ctrl+W` / `Ctrl+Shift+T` (closing a tab never deletes files from disk)
 - **Vim-style Find & Replace (`//` or `Ctrl+F`)**:
   - `/term` → Live-highlights all matching instances in the current note (`Enter` / `Down` / `Up` / `Shift+Enter` to step through matches; smart-case)
   - `/needle/replacement` → Live-highlights all matches and presses `Enter` to replace every occurrence in place (preserving formatting, single `Ctrl+Z` undo step)
@@ -105,16 +104,16 @@ Example [config.json](config.json):
   "active_tool_color": "#AAFFE4",
   "notes_dir": "~/Documents/Mimenotes",
   "keybindings": {
-    "new_tab": "ff+t",
+    "new_tab": "jj+t",
     "new_tab_alt": "Ctrl+T",
     "close_tab": "Ctrl+W",
     "reopen_closed_tab": "Ctrl+Shift+T",
     "save": "Ctrl+S",
-    "rename_tab": "ff+r",
+    "rename_tab": "jj+r",
     "rename_tab_alt": "F2",
-    "next_tab": "ff+k",
+    "next_tab": "jj+]",
     "next_tab_alt": "Ctrl+Tab",
-    "prev_tab": "ff+j",
+    "prev_tab": "jj+[",
     "prev_tab_alt": "Ctrl+Shift+Tab",
     "zoom_in": "Ctrl+=",
     "zoom_out": "Ctrl+-",
@@ -129,8 +128,6 @@ Example [config.json](config.json):
     "find_replace_alt": "Ctrl+F",
     "leader_trigger": "jj",
     "leader_timeout_ms": 350,
-    "tab_leader_trigger": "ff",
-    "tab_leader_timeout_ms": 350,
     "reset_format_key": "h",
     "highlight_mode_key": "u",
     "line_numbers_key": "n",
