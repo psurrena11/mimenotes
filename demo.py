@@ -866,7 +866,7 @@ class MimeNotesController:
                 self.press(key="Return", after=base_delay * 2.2)
                 continue
             # Slight organic cadence: faster on spaces/letters, tiny beat on punctuation
-            mult = 0.85 if ch == " " else (1.25 if ch in ",.;:—-" else 1.0)
+            mult = 0.85 if ch == " " else (1.25 if ch in ",.;:-" else 1.0)
             jitter = 0.92 + 0.16 * ((math.sin(i * 1.7) + 1.0) * 0.5)
             self.press(text=ch, after=base_delay * mult * jitter)
 
@@ -1001,7 +1001,7 @@ def run_demo_script(app: MimeNotesController) -> None:
 
     # Blockquote (> )
     app.hud([">", "Space"], "Blockquote", duration=1.8)
-    app.type_text("> Fast, native Qt6 — ~31 MB RAM.", cps=24)
+    app.type_text("> Fast, native Qt6 (~31 MB RAM).", cps=24)
     app.press(key="Return", after=0.14)
     app.press(key="Return", after=0.24)
 
@@ -1133,7 +1133,7 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.press(key="Return", after=0.18)
     app.type_text("Auto-saved as plain `.md` files on disk.", cps=24)
     app.press(key="Return", after=0.18)
-    app.type_text("Zero cloud lock-in — your notes stay yours.", cps=24)
+    app.type_text("Zero cloud lock-in. Your notes stay yours.", cps=24)
     app.wait(0.85)
 
     app.hud(["ff", "j"], "Previous Tab", duration=1.1)

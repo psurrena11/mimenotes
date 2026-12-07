@@ -2,15 +2,15 @@
 
 **A fast, distraction-free Markdown notepad that sits right between Vim and Obsidian.**
 
-Mime Notes pairs the speed and keyboard-first flow of Vim with the clean, live-formatted writing experience of Obsidian—without the Electron bloat or steep configuration curve. Built natively in C++17 and Qt6 for **Linux, macOS, and Android**, it uses around **~31 MB of memory** (roughly 8–20× lighter than Electron/web-based note apps), launches instantly, and saves every note automatically as a plain, portable `.md` file you own.
+Mime Notes pairs the speed and keyboard-first flow of Vim with the clean, live-formatted writing experience of Obsidian, without the Electron bloat or steep configuration curve. Built natively in C++17 and Qt6 for **Linux, macOS, and Android**, it uses around **~31 MB of memory** (roughly 8-20x lighter than Electron/web-based note apps), launches instantly, and saves every note automatically as a plain, portable `.md` file you own.
 
 ## Why Mime Notes?
 
-- **Write in Markdown, see it formatted live** — Headings, **bold**, *italic*, ~~strikethrough~~, `` `inline code` ``, links, blockquotes, dividers, and clickable task checkboxes render smoothly as you type.
-- **Keep your hands on the keyboard** — Quick home-row shortcuts (`jj` for formatting/colors/highlights, `ff` for tabs, `//` for Vim-style find & replace with `*` wildcards, and `\\` to jump to any note).
-- **Rich color & highlighter mode** — Color-code text or flip into Highlighter Mode (`jj + u` or `==highlight==`) with automatic black/white text contrast so highlights stay readable in any theme.
-- **Instant theme switching** — Switch between dark, monospace, and warm paper-light themes (or tweak JSON theme files and watch your notes update live).
-- **Local-first & auto-saved** — Every note is stored as a plain, chronologically sorted `.md` file on your machine with automatic saving and non-destructive tab closing.
+- **Write in Markdown, see it formatted live:** Headings, **bold**, *italic*, ~~strikethrough~~, `` `inline code` ``, links, blockquotes, dividers, and clickable task checkboxes render smoothly as you type.
+- **Keep your hands on the keyboard:** Quick home-row shortcuts (`jj` for formatting/colors/highlights, `ff` for tabs, `//` for Vim-style find & replace with `*` wildcards, and `\\` to jump to any note).
+- **Rich color & highlighter mode:** Color-code text or flip into Highlighter Mode (`jj + u` or `==highlight==`) with automatic black/white text contrast so highlights stay readable in any theme.
+- **Instant theme switching:** Switch between dark, monospace, and warm paper-light themes (or tweak JSON theme files and watch your notes update live).
+- **Local-first & auto-saved:** Every note is stored as a plain, chronologically sorted `.md` file on your machine with automatic saving and non-destructive tab closing.
 
 ## Download
 
@@ -69,9 +69,9 @@ Each new note is saved as `YYYY-MM-DD_HHMMSS_<Title>.md` in `Documents/Mimenotes
 
 Mime Notes ships with 3 built-in styles, and **hot-reloads** `config.json` and active theme JSON files as soon as you save them:
 
-- [themes/default.json](themes/default.json) — Dark theme (`#212421`, `Inter` `16px`, Pink / Yellow / Mint accents)
-- [themes/monospace-dark.json](themes/monospace-dark.json) — Dark monospace theme (`JetBrainsMono Nerd Font`, Monokai accents)
-- [themes/paper-light.json](themes/paper-light.json) — Warm light paper theme (`#F7F4EE`, `Inter` `16px`, Sage / Plum / Ocean accents)
+- [themes/default.json](themes/default.json): Dark theme (`#212421`, `Inter` `16px`, Pink / Yellow / Mint accents)
+- [themes/monospace-dark.json](themes/monospace-dark.json): Dark monospace theme (`JetBrainsMono Nerd Font`, Monokai accents)
+- [themes/paper-light.json](themes/paper-light.json): Warm light paper theme (`#F7F4EE`, `Inter` `16px`, Sage / Plum / Ocean accents)
 
 Switch themes by editing `"theme"` in `config.json` or passing `--theme <name>`:
 
@@ -178,7 +178,7 @@ make
 ./mimenotes
 ```
 
-**Cross-platform (`CMake` — Linux, macOS, Windows)**:
+**Cross-platform (`CMake`: Linux, macOS, Windows)**:
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
