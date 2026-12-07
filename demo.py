@@ -1082,12 +1082,12 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.hud(["//"], "Vim-Style Find", duration=2.0)
     app.chord("//", settle=0.45)
 
-    app.hud(["/Fast"], "Live Highlight All Matches", duration=2.4)
-    app.type_text("Fast", cps=12)
+    app.hud(["/Fast*"], "Live Wildcard Highlight", duration=2.4)
+    app.type_text("Fast*", cps=12)
     app.wait(0.85)
     app.press(key="Return", after=0.75)
 
-    app.hud(["/Fast/Instant"], "Find & Replace All", duration=2.6)
+    app.hud(["/Fast*/Instant"], "Wildcard Find & Replace", duration=2.6)
     app.type_text("/Instant", cps=13)
     app.wait(1.0)
     app.hud(["Enter"], "Replaced 2 Matches", duration=1.5)
@@ -1114,8 +1114,8 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.set_theme("default", hold=0.5)
     app.chord("jjn", settle=0.35)
 
-    # ── Scene 5: Tab Commands (ff) & Quick Open (\\) ─────────────────────────
-    app.section("Tabs (ff) & Quick Open (\\\\)")
+    # ── Scene 5: Tab Commands (ff), Local .md Storage & Quick Open (\\) ──────
+    app.section("Local .md Files & Tabs")
 
     # Write background notes to disk now so Quick Open discovers them cleanly
     seed_searchable_notes(app.notes_dir)
@@ -1128,16 +1128,19 @@ def run_demo_script(app: MimeNotesController) -> None:
     app.type_text("Scratchpad", cps=21)
     app.press(key="Return", after=0.26)
 
-    app.type_text("## Quick Capture", cps=22)
+    app.hud(["~/Documents/Mimenotes"], "Auto-Saved Local .md Files", duration=3.6)
+    app.type_text("## Local-First Storage", cps=22)
     app.press(key="Return", after=0.18)
-    app.type_text("Auto-saved as portable `.md` files.", cps=24)
-    app.wait(0.6)
+    app.type_text("Auto-saved as plain `.md` files on disk.", cps=24)
+    app.press(key="Return", after=0.18)
+    app.type_text("Zero cloud lock-in — your notes stay yours.", cps=24)
+    app.wait(0.85)
 
     app.hud(["ff", "j"], "Previous Tab", duration=1.1)
     app.chord("ffj", settle=0.6)
 
     # Quick Open Overlay (\\)
-    app.hud(["\\\\"], "Quick Open Notes", duration=2.5)
+    app.hud(["\\\\"], "Quick Open Local Notes", duration=2.5)
     app.chord("\\\\", settle=0.65)
     app.type_text("idea", cps=11)
     app.wait(0.85)

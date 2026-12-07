@@ -1,6 +1,16 @@
 # Mime Notes
 
-A minimalist, ultra-lightweight cross-platform WYSIWYG Markdown notepad built natively with C++17 and Qt6 for Linux, macOS, and Android (~31 MB PSS memory footprint on Linux—roughly 8–20× lighter than Electron/web-based note apps), matching the Figma design specification (`484×467`, `#212421` background, `20px` outer frame padding).
+**A fast, distraction-free Markdown notepad that sits right between Vim and Obsidian.**
+
+Mime Notes pairs the speed and keyboard-first flow of Vim with the clean, live-formatted writing experience of Obsidian—without the Electron bloat or steep configuration curve. Built natively in C++17 and Qt6 for **Linux, macOS, and Android**, it uses around **~31 MB of memory** (roughly 8–20× lighter than Electron/web-based note apps), launches instantly, and saves every note automatically as a plain, portable `.md` file you own.
+
+## Why Mime Notes?
+
+- **Write in Markdown, see it formatted live** — Headings, **bold**, *italic*, ~~strikethrough~~, `` `inline code` ``, links, blockquotes, dividers, and clickable task checkboxes render smoothly as you type.
+- **Keep your hands on the keyboard** — Quick home-row shortcuts (`jj` for formatting/colors/highlights, `ff` for tabs, `//` for Vim-style find & replace with `*` wildcards, and `\\` to jump to any note).
+- **Rich color & highlighter mode** — Color-code text or flip into Highlighter Mode (`jj + u` or `==highlight==`) with automatic black/white text contrast so highlights stay readable in any theme.
+- **Instant theme switching** — Switch between dark, monospace, and warm paper-light themes (or tweak JSON theme files and watch your notes update live).
+- **Local-first & auto-saved** — Every note is stored as a plain, chronologically sorted `.md` file on your machine with automatic saving and non-destructive tab closing.
 
 ## Download
 
@@ -16,59 +26,66 @@ Grab the latest prebuilt binary for your platform from the **[GitHub Releases](h
 > - **macOS**: Prebuilt macOS releases are not currently Apple-notarized. Right-click **Mime Notes.app** → **Open** (or allow in System Settings → Privacy & Security).
 > - **Android**: CI builds are self-signed per release, so uninstall any previous sideloaded version before installing a newer `.apk`.
 
-## Features
+## Features & Shortcuts
 
-- **Clean layout & colors** (`themes/default.json`):
-  - `484 × 467` window size with `#212421` background and `20px` outer frame padding.
-  - Top bar (`y = 20`) with `14px` Semi-Bold active tab, `50%` opacity Regular inactive tabs (`20px` gap, 16-character overflow truncation with `...` and full-name hover tooltips), and `14 × 14` SVG `+` icon.
-  - **Bottom-left formatting bar**: 4 SVG icons (`Bold` `9×12`, `Italic` `12×12`, `Up Arrow` `9×12`, `Down Arrow` `8×12`, `20px` gap) that map directly to Markdown (`**bold**`, `*italic*`, headings `###` / `##` / `#`, and `<small>`). Active tools highlight in `"active_tool_color"` (`#AAFFE4` by default).
-  - **Bottom-right color & highlighter swatches**: Four `12 × 12` swatches spaced `16px` apart (circles in text color mode, squares in highlighter mode, with a centered `#212421` dot marking the active swatch):
-    1. `#FFFFFF` (Default text — pure tag-free Markdown)
-    2. `#FF8FBE` (Pink — `<span style="color:#FF8FBE">` or `<mark>`)
-    3. `#F4D76E` (Warm Yellow)
-    4. `#AAFFE4` (Mint / Bright Aqua)
-- **WYSIWYG Markdown (`.md` & `.txt`) rendering & live conversion**:
-  - Notes save directly as portable `.md` files, and Markdown written in either `.md` or `.txt` files is automatically rendered on open and **live as you type**:
-    - **Bold / Italic / Strikethrough**: `**bold**`, `*italic*`, `***bold italic***`, `~~strikethrough~~`
-    - **Inline Code & Links**: `` `code` `` (monospace pill) and `[label](url)` (`Ctrl+Click` to open)
-    - **Size Up / Down** (or typing `# `, `## `, `### ` at line start): `### ` (`20px`), `## ` (`24px`), `# ` (`28px`), Normal (`16px`), and `<small>` (`12px`)
-    - **Blockquotes & Task Checkboxes**: `> quote` (vertical accent bar) and `- [ ] task` / `- [x] done` (clickable checkboxes)
-    - **Colors & Highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and `==highlight==`
-    - **Dividers**: `---`
-- **Home-row leader commands (`jj`), tab commands (`ff`), find & replace (`//`), & quick open (`\\`)**:
-  - Type `jj` quickly followed by:
-    - `a` → Toggle **Bold** (`**text**`)
-    - `s` → Toggle *Italic* (`*text*`)
-    - `d` → Heading size up (`Normal` → `###` → `##` → `#`)
-    - `dd` → **Delete Current Line** (`delete_line_trigger`, requires `jj` leader first so words like `additional` type normally)
-    - `f` → Heading size down (`#` → `##` → `###` → `Normal` → `<small>`)
-    - `j` → Color 1 (`#FFFFFF` Default)
-    - `k` → Color 2 (`#FF8FBE` Pink)
-    - `l` → Color 3 (`#F4D76E` Warm Yellow)
-    - `;` → Color 4 (`#AAFFE4` Mint)
-    - `h` → **Reset** formatting (Normal `16px`, default color, no bold/italic/highlight)
-    - `u` → Toggle **Highlighter Mode** (swatches turn into squares; text color automatically switches between `#000000` and `#FFFFFF` based on WCAG contrast ratio)
-    - `n` → Toggle **Line Numbers** (`line_numbers_key`)
-  - Type `ff` quickly followed by:
-    - `t` → **New Tab** (`new_tab`)
-    - `j` → **Previous Tab** (`prev_tab`)
-    - `k` → **Next Tab** (`next_tab`)
-    - `r` → **Rename Tab** (`rename_tab`)
-  - Type `//` quickly (or `Ctrl+F`) → Open **Vim-style Find & Replace** (`find_replace_trigger`, supports `*` wildcards like `note*`, `*ing`, `foo*bar`, and `\*` / `\/` escapes):
-    - `/term` → Live-highlights all matching instances in the current note (`Enter` / `Up` / `Down` to jump between matches)
-    - `/needle/replacement` → Live-highlights all matches and presses `Enter` to replace every occurrence in place (preserving formatting, single undo step)
-  - Type `\\` quickly → Open **Quick Search Overlay** to filter and open any `.md` or `.txt` file in your Mimenotes directory (`search_trigger`)
-- **16px default editor font**: Clean `16px` body text (`Ctrl+0` resets the current line back to Normal `16px`).
-- **Auto-divider (`---`)**: Typing `---` automatically breaks to a new line, renders a full-width horizontal divider across the note, and moves the cursor to a new line below it (saved as `---` in `.md`). Pressing `Backspace` right after a divider removes the divider in a single keystroke.
-- **Hot-reloading `config.json` & `themes/`**: Editing and saving `config.json` or the active theme JSON file in `themes/` live-updates the running window immediately.
-- **Timestamped files, non-destructive tab close, & auto-save**: Each new note is saved as `YYYY-MM-DD_HHMMSS_<Title>.md` inside `Documents/Mimenotes/` (or a custom path in `config.json` / `--dir <path>`). The timestamp prefix is hidden in the tab bar so tabs stay clean while your folder stays chronologically sorted. Closing a tab never deletes files from disk—reopen any note anytime via `\\` or `Ctrl+Shift+T`. Saves automatically 300ms after typing stops and immediately on tab switch, rename, close, focus loss, or exit.
+### Live WYSIWYG Markdown
+Notes save directly as portable `.md` files (and `.txt` files render automatically too):
+- **Inline styles**: `**bold**`, `*italic*`, `***bold italic***`, `~~strikethrough~~`, `` `code` ``, `[label](url)` (`Ctrl+Click` to open)
+- **Headings & sizing**: Type `# `, `## `, `### ` at the start of a line (or use `jj + d` / `jj + f` / bottom toolbar arrows; `Ctrl+0` resets to Normal `16px`)
+- **Blockquotes & tasks**: `> quote` renders with a vertical accent bar; `- [ ] task` / `- [x] done` renders clickable checkboxes
+- **Dividers**: Typing `---` creates a clean full-width divider (press `Backspace` right after to remove it in one keystroke)
+- **Colors & highlights**: `<span style="color:#HEX">...</span>`, `<mark style="background:#HEX;color:#HEX">...</mark>`, and inline `==highlight==`
+
+### Home-Row Formatting & Highlighting (`jj`)
+Type `jj` quickly, then press:
+- `a` → Toggle **Bold**
+- `s` → Toggle *Italic*
+- `d` → Heading size up (`Normal` → `###` → `##` → `#`)
+- `dd` → **Delete Current Line** (requires `jj` leader first so normal words like `additional` type uninterrupted)
+- `f` → Heading size down (`#` → `##` → `###` → `Normal` → `<small>`)
+- `j`, `k`, `l`, `;` → Switch between the 4 theme color swatches
+- `u` → Toggle **Highlighter Mode** (swatches turn from circles into squares; text automatically switches between `#000000` and `#FFFFFF` for WCAG contrast)
+- `h` → **Reset** formatting (Normal `16px`, default color, no bold/italic/highlight)
+- `n` → Toggle **Line Numbers**
+
+### Tabs (`ff`), Find & Replace (`//`), & Quick Open (`\\`)
+- **Tab commands (`ff`)**:
+  - `ff + t` (or `Ctrl+T`) → **New Tab**
+  - `ff + j` (or `Ctrl+Shift+Tab`) → **Previous Tab**
+  - `ff + k` (or `Ctrl+Tab`) → **Next Tab**
+  - `ff + r` (or `F2`) → **Rename Tab**
+  - `Ctrl+W` / `Ctrl+Shift+T` → Close / Reopen closed tab (closing a tab never deletes files from disk)
+- **Vim-style Find & Replace (`//` or `Ctrl+F`)**:
+  - `/term` → Live-highlights all matching instances in the current note (`Enter` / `Down` / `Up` / `Shift+Enter` to step through matches; smart-case)
+  - `/needle/replacement` → Live-highlights all matches and presses `Enter` to replace every occurrence in place (preserving formatting, single `Ctrl+Z` undo step)
+  - Supports `*` wildcards (`note*`, `*ing`, `Fast*Qt6`, `(*)`, `TODO: *`) as well as `\*` and `\/` escapes
+- **Quick Open (`\\`)**:
+  - Opens a fast search overlay to filter and open any `.md` or `.txt` note in your notes folder
+
+### Local-First Auto-Save
+Each new note is saved as `YYYY-MM-DD_HHMMSS_<Title>.md` in `Documents/Mimenotes/` (or your custom `notes_dir` / `--dir <path>`). The timestamp prefix stays hidden in the tab bar so tabs remain clean while your folder stays chronologically sorted. Notes save automatically 300ms after you stop typing and immediately on tab switch, rename, close, focus loss, or exit.
+
+## Themes (`themes/*.json`)
+
+Mime Notes ships with 3 built-in styles, and **hot-reloads** `config.json` and active theme JSON files as soon as you save them:
+
+- [themes/default.json](themes/default.json) — Dark theme (`#212421`, `Inter` `16px`, Pink / Yellow / Mint accents)
+- [themes/monospace-dark.json](themes/monospace-dark.json) — Dark monospace theme (`JetBrainsMono Nerd Font`, Monokai accents)
+- [themes/paper-light.json](themes/paper-light.json) — Warm light paper theme (`#F7F4EE`, `Inter` `16px`, Sage / Plum / Ocean accents)
+
+Switch themes by editing `"theme"` in `config.json` or passing `--theme <name>`:
+
+```bash
+./mimenotes --theme monospace-dark
+./mimenotes --theme paper-light
+```
 
 ## Configuration (`config.json`)
 
 Mime Notes looks for `config.json` in:
 1. `--config <path>` (or `$MIMENOTES_CONFIG`)
 2. `./config.json` (current directory or binary directory, for portable setups)
-3. Your OS user config directory (auto-created with default `config.json` and `themes/` on first launch):
+3. Your OS user config directory (auto-created on first launch):
    - **Linux**: `~/.config/mimenotes/config.json`
    - **macOS**: `~/Library/Application Support/mimenotes/config.json`
    - **Android**: App-private data directory (`AppDataLocation/config.json`, notes in `AppDataLocation/Mimenotes/`)
@@ -119,19 +136,17 @@ Example [config.json](config.json):
 }
 ```
 
-## Themes (`themes/*.json`)
+## Automated Demo & Recording (`demo.py`)
 
-Themes live in the `themes/` folder and control window dimensions, background/selection/divider/scrollbar colors, header and editor font families, font weights, font sizes, and the 4 typing colors:
-
-- [themes/default.json](themes/default.json) — Figma dark theme (`#212421`, `Inter` `16px` editor / `14px` Semi-Bold header).
-- [themes/monospace-dark.json](themes/monospace-dark.json) — Dark monospace theme (`JetBrainsMono Nerd Font`, `16px`).
-- [themes/paper-light.json](themes/paper-light.json) — Warm light paper theme (`#F7F4EE`, `Inter` `16px`).
-
-Switch themes either by changing `"theme"` in `config.json` or passing `--theme <name>`:
+This repo includes [demo.py](demo.py), a Python script that drives Mime Notes via its built-in `--control` flag to run a live walkthrough or export a polished MP4/GIF video (requires Python 3, Pillow, and `ffmpeg`):
 
 ```bash
-./mimenotes --theme monospace-dark
-./mimenotes --theme paper-light
+# Run live on screen (e.g. to watch or capture with OBS/Spectacle):
+python3 demo.py --delay 3
+
+# Export directly to a high-DPI MP4 or GIF with shortcut overlay & branding:
+python3 demo.py --record demo.mp4
+python3 demo.py --record demo.gif --fps 24
 ```
 
 ## Build & Install
