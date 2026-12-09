@@ -2141,14 +2141,21 @@ protected:
         QTextEdit::mousePressEvent(event);
     }
 
-    void keyPressEvent(QKeyEvent *event) override {
-        int key = event->key();
-        if (key == Qt::Key_Shift || key == Qt::Key_Control ||
-            key == Qt::Key_Alt || key == Qt::Key_Meta) {
-            QTextEdit::keyPressEvent(event);
-            return;
-        }
+    static qint64 effectiveChordTimeout(qint64 configuredMs) {
+#ifdef Q_OS_ANDROID
+        return std::max<qint64>(configuredMs, 650);
+#else
+        return configuredMs;
+#endif
+    }
 
+    static void resetPlatformInputMethod() {
+        if (auto *im = QGuiApplication::inputMethod()) {
+            im->reset();
+        }
+    }
+
+    bool processChordKey(const QString &txt, int key, bool noModifiers) {
         // 1. Disambiguate jj + d (bullet list) vs jj + dd (delete current line)
         if (pendingDeleteLineKey_) {
             if (pendingDeleteLineTimer_) {
@@ -2161,16 +2168,13 @@ protected:
 
             const QString &dlTrig = keys_.deleteLineTrigger;
             QString secondChar = (dlTrig.size() == 2) ? dlTrig.mid(1, 1) : QStringLiteral("d");
-            QString txt = event->text();
 
             if (!txt.isEmpty() && txt.compare(secondChar, Qt::CaseInsensitive) == 0) {
                 removeDividerBlock(textCursor().block());
-                event->accept();
-                return;
+                return true;
             }
             if (key == Qt::Key_Escape) {
-                event->accept();
-                return;
+                return true;
             }
             // Any other key immediately commits single-d (bullet list) and continues normally
             if (pendingFmt == 2) {
@@ -2184,7 +2188,6 @@ protected:
             lastNewTabTriggerMs_ = 0;
             lastLeaderTriggerMs_ = 0;
 
-            QString txt = event->text();
             QString newKey = extractTabChordKey(keys_.newTabTrigger, keys_.newTab, keys_.newTabAlt, QStringLiteral("t"));
             QString prevKey = extractTabChordKey(keys_.newTabTrigger, keys_.prevTab, keys_.prevTabAlt, QStringLiteral("["));
             QString nextKey = extractTabChordKey(keys_.newTabTrigger, keys_.nextTab, keys_.nextTabAlt, QStringLiteral("]"));
@@ -2192,27 +2195,22 @@ protected:
 
             if (!txt.isEmpty() && txt.compare(newKey, Qt::CaseInsensitive) == 0) {
                 if (onNewTabTriggered) onNewTabTriggered();
-                event->accept();
-                return;
+                return true;
             }
             if (!txt.isEmpty() && txt.compare(prevKey, Qt::CaseInsensitive) == 0) {
                 if (onPrevTabTriggered) onPrevTabTriggered();
-                event->accept();
-                return;
+                return true;
             }
             if (!txt.isEmpty() && txt.compare(nextKey, Qt::CaseInsensitive) == 0) {
                 if (onNextTabTriggered) onNextTabTriggered();
-                event->accept();
-                return;
+                return true;
             }
             if (!txt.isEmpty() && txt.compare(renKey, Qt::CaseInsensitive) == 0) {
                 if (onRenameTabTriggered) onRenameTabTriggered();
-                event->accept();
-                return;
+                return true;
             }
             if (key == Qt::Key_Escape) {
-                event->accept();
-                return;
+                return true;
             }
         }
 
@@ -2222,7 +2220,6 @@ protected:
         //     - h -> Reset, u -> Highlighter mode, n -> Line numbers
         //     - t -> New tab, r -> Rename tab, [ -> Prev tab, ] -> Next tab
         if (leaderMode_) {
-            QString txt = event->text();
             int colorIndex = -1;
             for (int i = 0; i < 4; ++i) {
                 if (!txt.isEmpty() && txt.compare(keys_.colorKeys[i], Qt::CaseInsensitive) == 0) {
@@ -2247,12 +2244,11 @@ protected:
                 lastNewTabTriggerMs_ = 0;
                 pendingDeleteLineKey_ = true;
                 pendingDeleteLineFmtAction_ = fmtAction;
-                int waitMs = std::clamp<int>(static_cast<int>(keys_.deleteLineTimeoutMs), 120, 300);
+                int waitMs = std::clamp<int>(static_cast<int>(effectiveChordTimeout(keys_.deleteLineTimeoutMs)), 120, 650);
                 if (pendingDeleteLineTimer_) {
                     pendingDeleteLineTimer_->start(waitMs);
                 }
-                event->accept();
-                return;
+                return true;
             }
 
             setLeaderMode(false);
@@ -2261,18 +2257,15 @@ protected:
 
             if (!txt.isEmpty() && txt.compare(keys_.highlightModeKey, Qt::CaseInsensitive) == 0) {
                 toggleHighlightMode();
-                event->accept();
-                return;
+                return true;
             }
             if (!txt.isEmpty() && txt.compare(keys_.lineNumbersKey, Qt::CaseInsensitive) == 0) {
                 toggleLineNumbers();
-                event->accept();
-                return;
+                return true;
             }
             if (!txt.isEmpty() && txt.compare(keys_.resetFormatKey, Qt::CaseInsensitive) == 0) {
                 resetFormatting();
-                event->accept();
-                return;
+                return true;
             }
             if (!txt.isEmpty()) {
                 QString newKey = extractTabChordKey(keys_.leaderTrigger, keys_.newTab, keys_.newTabAlt, QStringLiteral("t"));
@@ -2282,80 +2275,68 @@ protected:
 
                 if (txt.compare(newKey, Qt::CaseInsensitive) == 0) {
                     if (onNewTabTriggered) onNewTabTriggered();
-                    event->accept();
-                    return;
+                    return true;
                 }
                 if (txt.compare(prevKey, Qt::CaseInsensitive) == 0) {
                     if (onPrevTabTriggered) onPrevTabTriggered();
-                    event->accept();
-                    return;
+                    return true;
                 }
                 if (txt.compare(nextKey, Qt::CaseInsensitive) == 0) {
                     if (onNextTabTriggered) onNextTabTriggered();
-                    event->accept();
-                    return;
+                    return true;
                 }
                 if (txt.compare(renKey, Qt::CaseInsensitive) == 0) {
                     if (onRenameTabTriggered) onRenameTabTriggered();
-                    event->accept();
-                    return;
+                    return true;
                 }
             }
             if (colorIndex >= 0) {
                 setActiveTypingColorSlot(colorIndex, true);
-                event->accept();
-                return;
+                return true;
             }
             if (fmtAction == 0) {
                 toggleBold();
-                event->accept();
-                return;
+                return true;
             } else if (fmtAction == 1) {
                 toggleItalic();
-                event->accept();
-                return;
+                return true;
             } else if (fmtAction == 2) {
                 toggleBulletList();
-                event->accept();
-                return;
+                return true;
             } else if (fmtAction == 3) {
                 toggleCheckboxList();
-                event->accept();
-                return;
+                return true;
             }
 
             if (key == Qt::Key_Escape) {
-                event->accept();
-                return;
+                return true;
             }
         }
 
-        bool noModifiers = !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
         qint64 now = QDateTime::currentMSecsSinceEpoch();
 
-        // 2A. Detect quick 2-character leader_trigger chord (default "jj")
+        // 2A. Detect quick 2-character leader_trigger chord (default "jj", case-insensitive for mobile auto-cap "Jj")
         const QString &leadTrig = keys_.leaderTrigger;
-        if (noModifiers && leadTrig.size() == 2 && !event->text().isEmpty()) {
+        if (noModifiers && leadTrig.size() == 2 && !txt.isEmpty()) {
             QString firstChar = leadTrig.left(1);
             QString secondChar = leadTrig.mid(1, 1);
 
-            if (event->text() == secondChar &&
+            if (txt.compare(secondChar, Qt::CaseInsensitive) == 0 &&
                 lastLeaderTriggerMs_ > 0 &&
-                (now - lastLeaderTriggerMs_) <= keys_.leaderTimeoutMs) {
+                (now - lastLeaderTriggerMs_) <= effectiveChordTimeout(keys_.leaderTimeoutMs)) {
                 QTextCursor c = textCursor();
                 int posInBlk = c.positionInBlock();
                 if (!c.hasSelection() && posInBlk > 0 &&
-                    c.block().text().mid(posInBlk - 1, 1) == firstChar) {
+                    c.block().text().mid(posInBlk - 1, 1).compare(firstChar, Qt::CaseInsensitive) == 0) {
                     c.deletePreviousChar();
                     setTextCursor(c);
                     lastLeaderTriggerMs_ = 0;
                     lastNewTabTriggerMs_ = 0;
                     setLeaderMode(true);
-                    event->accept();
-                    return;
+                    return true;
                 }
             }
-            lastLeaderTriggerMs_ = (event->text() == firstChar) ? now : 0;
+            lastLeaderTriggerMs_ = (txt.compare(firstChar, Qt::CaseInsensitive) == 0) ? now : 0;
         } else {
             lastLeaderTriggerMs_ = 0;
         }
@@ -2364,45 +2345,44 @@ protected:
         const QString &ntTrig = keys_.newTabTrigger;
         if (noModifiers && ntTrig.size() == 2 &&
             ntTrig.compare(keys_.leaderTrigger, Qt::CaseInsensitive) != 0 &&
-            !event->text().isEmpty()) {
+            !txt.isEmpty()) {
             QString firstChar = ntTrig.left(1);
             QString secondChar = ntTrig.mid(1, 1);
 
-            if (event->text() == secondChar &&
+            if (txt.compare(secondChar, Qt::CaseInsensitive) == 0 &&
                 lastNewTabTriggerMs_ > 0 &&
-                (now - lastNewTabTriggerMs_) <= keys_.newTabTimeoutMs) {
+                (now - lastNewTabTriggerMs_) <= effectiveChordTimeout(keys_.newTabTimeoutMs)) {
                 QTextCursor c = textCursor();
                 int posInBlk = c.positionInBlock();
                 if (!c.hasSelection() && posInBlk > 0 &&
-                    c.block().text().mid(posInBlk - 1, 1) == firstChar) {
+                    c.block().text().mid(posInBlk - 1, 1).compare(firstChar, Qt::CaseInsensitive) == 0) {
                     c.deletePreviousChar();
                     setTextCursor(c);
                     lastNewTabTriggerMs_ = 0;
                     lastLeaderTriggerMs_ = 0;
                     setLeaderMode(false);
                     tabLeaderMode_ = true;
-                    event->accept();
-                    return;
+                    return true;
                 }
             }
-            lastNewTabTriggerMs_ = (event->text() == firstChar) ? now : 0;
+            lastNewTabTriggerMs_ = (txt.compare(firstChar, Qt::CaseInsensitive) == 0) ? now : 0;
         } else {
             lastNewTabTriggerMs_ = 0;
         }
 
         // 2C. Standalone "dd" is intentionally disabled so words like "additional"/"middle" type cleanly;
-        //     delete-line is now triggered via leader chord "jj" + "dd" (handled in section 1/1B above).
+        //     delete-line is triggered via leader chord "jj" + "dd" (handled in section 1/1B above).
         lastDeleteLineTriggerMs_ = 0;
 
         // 2D. Detect quick 2-character search_trigger chord (default "\\") -> opens searchable notes overlay
         const QString &srchTrig = keys_.searchTrigger;
-        if (noModifiers && srchTrig.size() == 2 && !event->text().isEmpty()) {
+        if (noModifiers && srchTrig.size() == 2 && !txt.isEmpty()) {
             QString firstChar = srchTrig.left(1);
             QString secondChar = srchTrig.mid(1, 1);
 
-            if (event->text() == secondChar &&
+            if (txt == secondChar &&
                 lastSearchTriggerMs_ > 0 &&
-                (now - lastSearchTriggerMs_) <= keys_.searchTimeoutMs) {
+                (now - lastSearchTriggerMs_) <= effectiveChordTimeout(keys_.searchTimeoutMs)) {
                 QTextCursor c = textCursor();
                 int posInBlk = c.positionInBlock();
                 if (!c.hasSelection() && posInBlk > 0 &&
@@ -2419,24 +2399,23 @@ protected:
                     if (onSearchTriggered) {
                         onSearchTriggered();
                     }
-                    event->accept();
-                    return;
+                    return true;
                 }
             }
-            lastSearchTriggerMs_ = (event->text() == firstChar) ? now : 0;
+            lastSearchTriggerMs_ = (txt == firstChar) ? now : 0;
         } else {
             lastSearchTriggerMs_ = 0;
         }
 
         // 2E. Detect quick 2-character find_replace_trigger chord (default "//") -> opens Vim-style find/replace bar
         const QString &frTrig = keys_.findReplaceTrigger;
-        if (noModifiers && frTrig.size() == 2 && !event->text().isEmpty()) {
+        if (noModifiers && frTrig.size() == 2 && !txt.isEmpty()) {
             QString firstChar = frTrig.left(1);
             QString secondChar = frTrig.mid(1, 1);
 
-            if (event->text() == secondChar &&
+            if (txt == secondChar &&
                 lastFindReplaceTriggerMs_ > 0 &&
-                (now - lastFindReplaceTriggerMs_) <= keys_.findReplaceTimeoutMs) {
+                (now - lastFindReplaceTriggerMs_) <= effectiveChordTimeout(keys_.findReplaceTimeoutMs)) {
                 QTextCursor c = textCursor();
                 int posInBlk = c.positionInBlock();
                 if (!c.hasSelection() && posInBlk > 0 &&
@@ -2453,13 +2432,88 @@ protected:
                     if (onFindReplaceTriggered) {
                         onFindReplaceTriggered();
                     }
-                    event->accept();
-                    return;
+                    return true;
                 }
             }
-            lastFindReplaceTriggerMs_ = (event->text() == firstChar) ? now : 0;
+            lastFindReplaceTriggerMs_ = (txt == firstChar) ? now : 0;
         } else {
             lastFindReplaceTriggerMs_ = 0;
+        }
+
+        return false;
+    }
+
+    bool triggerTwoCharChord(const QString &twoChars) {
+        if (twoChars.size() != 2) return false;
+        if (keys_.leaderTrigger.size() == 2 &&
+            twoChars.compare(keys_.leaderTrigger, Qt::CaseInsensitive) == 0) {
+            lastLeaderTriggerMs_ = 0;
+            lastNewTabTriggerMs_ = 0;
+            setLeaderMode(true);
+            return true;
+        }
+        if (keys_.newTabTrigger.size() == 2 &&
+            keys_.newTabTrigger.compare(keys_.leaderTrigger, Qt::CaseInsensitive) != 0 &&
+            twoChars.compare(keys_.newTabTrigger, Qt::CaseInsensitive) == 0) {
+            lastNewTabTriggerMs_ = 0;
+            lastLeaderTriggerMs_ = 0;
+            setLeaderMode(false);
+            tabLeaderMode_ = true;
+            return true;
+        }
+        if (keys_.searchTrigger.size() == 2 && twoChars == keys_.searchTrigger) {
+            lastSearchTriggerMs_ = 0;
+            lastFindReplaceTriggerMs_ = 0;
+            lastLeaderTriggerMs_ = 0;
+            setLeaderMode(false);
+            tabLeaderMode_ = false;
+            if (onSearchTriggered) onSearchTriggered();
+            return true;
+        }
+        if (keys_.findReplaceTrigger.size() == 2 && twoChars == keys_.findReplaceTrigger) {
+            lastFindReplaceTriggerMs_ = 0;
+            lastSearchTriggerMs_ = 0;
+            lastLeaderTriggerMs_ = 0;
+            setLeaderMode(false);
+            tabLeaderMode_ = false;
+            if (onFindReplaceTriggered) onFindReplaceTriggered();
+            return true;
+        }
+        return false;
+    }
+
+    bool checkCommittedTailChords(const QString &committed) {
+        if (committed.isEmpty()) return false;
+        QTextCursor c = textCursor();
+        if (c.hasSelection()) return false;
+        int posInBlk = c.positionInBlock();
+        if (posInBlk < 2) return false;
+        QString tail = c.block().text().mid(posInBlk - 2, 2);
+        if (triggerTwoCharChord(tail)) {
+            c.deletePreviousChar();
+            c.deletePreviousChar();
+            setTextCursor(c);
+            resetPlatformInputMethod();
+            return true;
+        }
+        return false;
+    }
+
+    void keyPressEvent(QKeyEvent *event) override {
+        int key = event->key();
+        if (key == Qt::Key_Shift || key == Qt::Key_Control ||
+            key == Qt::Key_Alt || key == Qt::Key_Meta) {
+            QTextEdit::keyPressEvent(event);
+            return;
+        }
+
+        bool noModifiers = !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+        if (processChordKey(event->text(), key, noModifiers)) {
+            event->accept();
+#ifdef Q_OS_ANDROID
+            forceFullUpdate();
+#endif
+            return;
         }
 
         QTextCursor cursor = textCursor();
@@ -2652,9 +2706,58 @@ protected:
 
     void inputMethodEvent(QInputMethodEvent *event) override {
         if (event) {
+            const QString commit = event->commitString();
+            const QString preedit = event->preeditString();
+            const int repLen = event->replacementLength();
+
+            // 1. Single-character IME commit (most common Android soft keyboard path with ImhNoPredictiveText)
+            if (commit.size() == 1 && repLen == 0 && preedit.isEmpty()) {
+                if (processChordKey(commit, Qt::Key_unknown, true)) {
+                    resetPlatformInputMethod();
+                    event->accept();
+                    forceFullUpdate();
+                    return;
+                }
+            }
+
+            // 2. Active leader/pending chord receiving a single-char composing preedit or replacement commit
+            if (leaderMode_ || pendingDeleteLineKey_ || tabLeaderMode_) {
+                QString candidate;
+                if (commit.isEmpty() && preedit.size() == 1) {
+                    candidate = preedit;
+                } else if (!commit.isEmpty() && preedit.isEmpty()) {
+                    candidate = commit.right(1);
+                }
+                if (!candidate.isEmpty() && processChordKey(candidate, Qt::Key_unknown, true)) {
+                    QInputMethodEvent clearPreedit;
+                    QTextEdit::inputMethodEvent(&clearPreedit);
+                    resetPlatformInputMethod();
+                    event->accept();
+                    forceFullUpdate();
+                    return;
+                }
+            }
+
+            // 3. Composing preedit ending in a 2-char chord (e.g. Gboard buffering "jj", "Jj", "//", "\\")
+            if (commit.isEmpty() && preedit.size() >= 2) {
+                QString tail = preedit.right(2);
+                if (triggerTwoCharChord(tail)) {
+                    QString prefix = preedit.left(preedit.size() - 2);
+                    QInputMethodEvent flushEv;
+                    if (!prefix.isEmpty()) {
+                        flushEv.setCommitString(prefix);
+                    }
+                    QTextEdit::inputMethodEvent(&flushEv);
+                    resetPlatformInputMethod();
+                    event->accept();
+                    forceFullUpdate();
+                    return;
+                }
+            }
+
             QTextCursor cursor = textCursor();
             if (!cursor.hasSelection() && isDividerBlock(cursor.block()) &&
-                (!event->commitString().isEmpty() || !event->preeditString().isEmpty())) {
+                (!commit.isEmpty() || !preedit.isEmpty())) {
                 cursor.beginEditBlock();
                 cursor.movePosition(QTextCursor::EndOfBlock);
                 cursor.insertBlock();
@@ -2669,9 +2772,17 @@ protected:
         QTextEdit::inputMethodEvent(event);
 
         if (event && !event->commitString().isEmpty()) {
-            tryConvertLiveMarkdown(event->commitString());
+            const QString commit = event->commitString();
+            // 4. Multi-char / replacement commits (e.g. Gboard replacing "j" with "jj" or committing "jj" at once)
+            if (commit.size() >= 2 || event->replacementLength() > 0) {
+                if (checkCommittedTailChords(commit)) {
+                    forceFullUpdate();
+                    return;
+                }
+            }
+            tryConvertLiveMarkdown(commit);
         }
-        viewport()->update();
+        forceFullUpdate();
     }
 
     void insertFromMimeData(const QMimeData *source) override {
@@ -5139,6 +5250,26 @@ public:
             resp[QStringLiteral("ok")] = handleControlKey(obj);
             return resp;
         }
+        if (cmd == QLatin1String("ime")) {
+            QWidget *target = controlFocusTarget();
+            if (!target) {
+                resp[QStringLiteral("ok")] = false;
+                return resp;
+            }
+            if (!target->hasFocus()) {
+                target->setFocus(Qt::ActiveWindowFocusReason);
+            }
+            QString preedit = obj.value(QStringLiteral("preedit")).toString();
+            QString commit = obj.value(QStringLiteral("commit")).toString();
+            int repStart = obj.value(QStringLiteral("replace_start")).toInt(0);
+            int repLen = obj.value(QStringLiteral("replace_len")).toInt(0);
+            QInputMethodEvent imeEv(preedit, {});
+            if (!commit.isEmpty() || repLen > 0) {
+                imeEv.setCommitString(commit, repStart, repLen);
+            }
+            QCoreApplication::sendEvent(target, &imeEv);
+            return resp;
+        }
         if (cmd == QLatin1String("set_theme")) {
             setThemeByName(obj.value(QStringLiteral("name")).toString());
             resp[QStringLiteral("theme")] = appConfig_.theme.name;
@@ -6132,7 +6263,7 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName("mimenotes");
     QApplication::setApplicationDisplayName("Mime Notes");
     QApplication::setDesktopFileName("mimenotes");
-    QApplication::setApplicationVersion("1.4.1");
+    QApplication::setApplicationVersion("1.4.2");
 
     QIcon appIcon = QIcon::fromTheme("mimenotes");
     if (appIcon.isNull()) {
